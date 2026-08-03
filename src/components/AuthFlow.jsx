@@ -1,0 +1,106 @@
+import React, { useState, useEffect } from "react";
+import "../App.css";
+import { API_URL } from "../constants.js";
+import Login from "./Login_Swinchear.jsx";
+import VerificarCodigo from "./VerificarCodigo.jsx";
+import Inicio from "./Inicio.jsx";
+import authConfig from "../config/auth.js";
+
+function AuthFlow() {
+  const [step, setStep] = useState(1);
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [selectedCountry, setSelectedCountry] = useState(null);
+  const [authPhone, setAuthPhone] = useState("");
+
+  // Al montar: comprobar si ya hay sesión activa
+  useEffect(() => {
+    const token = localStorage.getItem("sw_token");
+    if (!token) return;
+
+    authConfig
+      .me()
+      .then((res) => {
+        console.log(res);
+        setAuthPhone(res.user.phone);
+        setStep(3);
+      })
+      .catch(() => localStorage.removeItem("sw_token"));
+  }, []);
+
+  // Login → VerificarCodigo
+  const handleOtpSent = ({ phoneNumber, selectedCountry }) => {
+    setPhoneNumber(phoneNumber);
+    setSelectedCountry(selectedCountry);
+    setStep(2);
+  };
+
+  // VerificarCodigo → Inicio
+  const handleVerified = () => {
+    setAuthPhone(`${selectedCountry.code}${phoneNumber}`);
+    setStep(3);
+  };
+
+  // Inicio → Login (cerrar sesión)
+  const handleLogout = () => {
+    setStep(1);
+    setPhoneNumber("");
+    setSelectedCountry(null);
+    setAuthPhone("");
+  };
+
+  // step 3 → layout full screen de mensajería
+  if (step === 3) {
+    return <Inicio phone={authPhone} onLogout={handleLogout} />;
+  }
+
+  // steps 1 y 2 → layout centrado con tarjeta
+  return (
+    <div className="app-wrapper">
+      <header className="branding">
+        <div className="logo-wrapper">
+          <svg
+            className="logo-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+            <path d="m16 9-4 4-4-4" />
+          </svg>
+        </div>
+        <h1 className="app-title">
+          Switchear <span>Client</span>
+        </h1>
+        <p className="app-subtitle">Verificación por código</p>
+      </header>
+
+      <div className="glass-card">
+        {step === 1 && <Login onSuccess={handleOtpSent} />}
+
+        {step === 2 && (
+          <VerificarCodigo
+            phoneNumber={phoneNumber}
+            selectedCountry={selectedCountry}
+            onSuccess={handleVerified}
+            onGoBack={() => setStep(1)}
+          />
+        )}
+      </div>
+
+      <footer className="footer-info">
+        <span>
+          Impulsado por{" "}
+          <a href="#" onClick={(e) => e.preventDefault()}>
+            Switchear Inc.
+          </a>{" "}
+          &copy; 2026
+        </span>
+      </footer>
+    </div>
+  );
+}
+
+export default AuthFlow;
