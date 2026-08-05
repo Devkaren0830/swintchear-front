@@ -8,6 +8,7 @@ const getBaseUrl = () => {
 
   // 2. Si existe VITE_API_URL en el .env la usa, si no, usa el default según el entorno
   const configured = import.meta.env.VITE_API_URL || defaultUrl;
+  console.log("Confi " + configured);
 
   return configured.endsWith("/api") ? configured : `${configured}/api`;
 };
