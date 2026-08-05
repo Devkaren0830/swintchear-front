@@ -1,16 +1,7 @@
 import axios from "axios";
 
 const getBaseUrl = () => {
-  // 1. Si estás en producción (desplegado), usa Render. Si es local, usa localhost.
-  const defaultUrl = import.meta.env.PROD
-    ? "https://swintchear-back.onrender.com/api"
-    : "http://localhost:4000/api";
-
-  // 2. Si existe VITE_API_URL en el .env la usa, si no, usa el default según el entorno
-  const configured = import.meta.env.VITE_API_URL || defaultUrl;
-  console.log("Confi " + configured);
-
-  return configured.endsWith("/api") ? configured : `${configured}/api`;
+  return "https://swintchear-back.onrender.com/api";
 };
 
 const instance = axios.create({

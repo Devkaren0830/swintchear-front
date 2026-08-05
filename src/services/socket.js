@@ -2,13 +2,7 @@
 import { io } from "socket.io-client";
 
 const getSocketUrl = () => {
-  const defaultUrl = import.meta.env.PROD
-    ? "https://swintchear-back.onrender.com"
-    : "http://localhost:4000";
-  const configured = import.meta.env.VITE_SOCKET_URL || defaultUrl;
-  console.log("confi socket: " + configured);
-
-  return configured.endsWith("/api") ? configured : `${configured}/api`;
+  return "https://swintchear-back.onrender.com";
 };
 
 const SOCKET_URL = getSocketUrl();

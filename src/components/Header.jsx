@@ -1142,9 +1142,7 @@ function Header({ phone, onLogout }) {
     }));
 
     try {
-      const apiBaseUrl = (
-        import.meta.env.VITE_API_URL || "http://localhost:4000/api"
-      ).replace(/\/$/, "");
+      const apiBaseUrl = "https://swintchear-back.onrender.com/api";
       const response = await fetch(`${apiBaseUrl}/transcribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
