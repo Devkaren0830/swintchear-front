@@ -699,4 +699,182 @@
     width: 28px;
     height: 28px;
   }
+
+  .delivery-methods {
+    gap: 6px !important;
+  }
+
+  .delivery-method-btn {
+    padding: 10px 6px !important;
+    border-radius: 10px !important;
+  }
+
+  .delivery-method-label {
+    font-size: 11px !important;
+  }
 }
+
+/* ══════════════════════════════════════════════
+   Delivery Method Selector
+   ══════════════════════════════════════════════ */
+
+.delivery-method-section {
+  margin-bottom: 24px;
+}
+
+.delivery-method-section .field-label {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.delivery-methods {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.delivery-method-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 10px;
+  background: var(--input-bg);
+  border: 1.5px solid var(--border-color);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  color: var(--text-secondary);
+}
+
+.delivery-method-btn:hover {
+  border-color: var(--method-border);
+  background: var(--method-bg);
+  color: var(--method-color);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+}
+
+.delivery-method-btn.active {
+  border-color: var(--method-color);
+  background: var(--method-bg);
+  color: var(--method-color);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--method-color) 15%, transparent),
+    0 4px 16px rgba(0, 0, 0, 0.1);
+}
+
+.delivery-method-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  transition: all 0.3s ease;
+}
+
+.delivery-method-btn.active .delivery-method-icon {
+  background: color-mix(in srgb, var(--method-color) 15%, transparent);
+}
+
+.delivery-method-btn:hover .delivery-method-icon {
+  background: color-mix(in srgb, var(--method-color) 10%, transparent);
+}
+
+.delivery-method-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.delivery-method-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--method-color);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: checkPop 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+@keyframes checkPop {
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* ══════════════════════════════════════════════
+   Email Field (shown when email method selected)
+   ══════════════════════════════════════════════ */
+
+.email-field-section {
+  margin-bottom: 24px;
+  animation: fadeInUp 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.email-field-section .field-label {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.email-field-wrapper {
+  position: relative;
+  display: flex;
+}
+
+.email-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  transition: color 0.2s ease;
+}
+
+.email-input {
+  width: 100%;
+  height: 54px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 0 16px 0 44px;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 500;
+  outline: none;
+  transition: all 0.2s ease;
+}
+
+.email-input::placeholder {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.email-input:focus {
+  border-color: #F59E0B;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15);
+  background: rgba(15, 23, 42, 0.85);
+}
+
+.email-input:focus + .email-icon,
+.email-field-wrapper:focus-within .email-icon {
+  color: #F59E0B;
+}
+

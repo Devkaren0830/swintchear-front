@@ -11,6 +11,7 @@ function AuthFlow() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [selectedCountry, setSelectedCountry] = useState(null);
   const [authPhone, setAuthPhone] = useState("");
+  const [deliveryMethod, setDeliveryMethod] = useState("whatsapp");
 
   // Al montar: comprobar si ya hay sesión activa
   useEffect(() => {
@@ -28,9 +29,10 @@ function AuthFlow() {
   }, []);
 
   // Login → VerificarCodigo
-  const handleOtpSent = ({ phoneNumber, selectedCountry }) => {
+  const handleOtpSent = ({ phoneNumber, selectedCountry, deliveryMethod: method }) => {
     setPhoneNumber(phoneNumber);
     setSelectedCountry(selectedCountry);
+    setDeliveryMethod(method || "whatsapp");
     setStep(2);
   };
 
@@ -46,6 +48,7 @@ function AuthFlow() {
     setPhoneNumber("");
     setSelectedCountry(null);
     setAuthPhone("");
+    setDeliveryMethod("whatsapp");
   };
 
   // step 3 → layout full screen de mensajería
@@ -84,6 +87,7 @@ function AuthFlow() {
           <VerificarCodigo
             phoneNumber={phoneNumber}
             selectedCountry={selectedCountry}
+            deliveryMethod={deliveryMethod}
             onSuccess={handleVerified}
             onGoBack={() => setStep(1)}
           />

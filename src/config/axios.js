@@ -1,9 +1,13 @@
 import axios from "axios";
-// https://backend-ve18.onrender.com/api
-// http://localhost:4000/api
+
+const getBaseUrl = () => {
+  const configured =
+    import.meta.env.VITE_API_URL || "http://localhost:4000/api";
+  return configured.endsWith("/api") ? configured : `${configured}/api`;
+};
+
 const instance = axios.create({
-  baseURL: "http://localhost:4000/api",
-  // baseURL: " https://backend-ve18.onrender.com/api",
+  baseURL: getBaseUrl(),
   withCredentials: true,
 });
 

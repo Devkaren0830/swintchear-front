@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Switchear</string>
+    <string name="title_activity_main">Switchear</string>
+    <string name="package_name">com.switchear.app</string>
+    <string name="custom_url_scheme">com.switchear.app</string>
+</resources>

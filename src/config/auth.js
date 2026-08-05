@@ -1,12 +1,12 @@
 import instance from "./axios";
 
 const authConfig = {
-  login: async (phoneNumber, countryCode) => {
+  login: async (phoneNumber, countryCode, deliveryMethod, email) => {
     try {
-      const response = await instance.post("/send-otp", {
-        phoneNumber,
-        countryCode,
-      });
+      const payload = { phoneNumber, countryCode };
+      if (deliveryMethod) payload.deliveryMethod = deliveryMethod;
+      if (email) payload.email = email;
+      const response = await instance.post("/send-otp", payload);
       return response.data;
     } catch (error) {
       console.error("Error al iniciar sesión:", error);
