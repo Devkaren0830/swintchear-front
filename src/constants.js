@@ -100,8 +100,9 @@ export const countries = [
   },
 ];
 
-const configuredApiUrl =
-  import.meta.env.VITE_API_URL || "http://localhost:4000/api";
+const configuredApiUrl = import.meta.env.DEV
+  ? "http://localhost:4000/api"
+  : "https://swintchear-front.vercel.app/api";
 
 export const API_URL = configuredApiUrl.endsWith("/api")
   ? configuredApiUrl
