@@ -102,7 +102,7 @@ export const countries = [
 
 const configuredApiUrl = import.meta.env.DEV
   ? "http://localhost:4000/api"
-  : "https://swintchear-front.vercel.app/api";
+  : "https://swintchear-back.onrender.com";
 
 export const API_URL = configuredApiUrl.endsWith("/api")
   ? configuredApiUrl
