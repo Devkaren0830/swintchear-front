@@ -1142,7 +1142,7 @@ function Header({ phone, onLogout }) {
     }));
 
     try {
-      const apiBaseUrl = "https://swintchear-back.onrender.com/api";
+      const apiBaseUrl = import.meta.env.DEV ? "http://localhost:4000/api" : "https://swintchear-back.onrender.com/api";
       const response = await fetch(`${apiBaseUrl}/transcribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
