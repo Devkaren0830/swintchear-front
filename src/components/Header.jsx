@@ -208,6 +208,10 @@ function Header({ phone, onLogout }) {
   // Estado para sidebar móvil
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
+  // Perfil del usuario
+  const [userProfilePic, setUserProfilePic] = useState(null);
+  const profilePicInputRef = useRef(null);
+
   // Respuestas rápidas
   const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
   const quickRepliesRef = useRef(null);
@@ -227,6 +231,13 @@ function Header({ phone, onLogout }) {
 
   // Cerrar menús al hacer click fuera
   useEffect(() => {
+    // Obtener datos del usuario (incluyendo foto de perfil)
+    instance.get("/me").then((res) => {
+      if (res.data.success && res.data.user.profile_pic) {
+        setUserProfilePic(res.data.user.profile_pic);
+      }
+    }).catch(err => console.error("Error al obtener datos del usuario", err));
+
     function handleClickOutside(event) {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
         setMenuOpen(false);
@@ -1189,6 +1200,25 @@ function Header({ phone, onLogout }) {
     }
   };
 
+  const handleProfilePicChange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const base64 = reader.result;
+      try {
+        const res = await instance.post("/profile/picture", { imageBase64: base64 });
+        if (res.data.success) {
+          setUserProfilePic(res.data.profile_pic);
+        }
+      } catch (err) {
+        console.error("Error subiendo foto de perfil", err);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const toggleAudioPlayback = (audioUrl) => {
     if (!audioUrl) return;
 
@@ -1363,23 +1393,31 @@ function Header({ phone, onLogout }) {
         </div>
 
         {/* Perfil del usuario ────────────────────────────────────────────── */}
-        <div className="sw-user-card">
-          <div className="sw-user-avatar">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="white"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              width="20"
-              height="20"
-            >
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-              <circle cx="12" cy="7" r="4" />
-            </svg>
+        <div className="sw-user-card" onContextMenu={(e) => {
+            e.preventDefault();
+            setContextMenu({ type: "user", x: e.clientX, y: e.clientY });
+        }}>
+          <div className="sw-user-avatar" onClick={() => profilePicInputRef.current?.click()} style={{ cursor: "pointer", overflow: "hidden" }}>
+            {userProfilePic ? (
+              <img src={userProfilePic} alt="Perfil" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="white"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                width="20"
+                height="20"
+              >
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+            )}
             <span className="sw-status-dot online" />
           </div>
+          <input type="file" accept="image/*" ref={profilePicInputRef} onChange={handleProfilePicChange} style={{ display: "none" }} />
           <div className="sw-user-info">
             <span className="sw-user-phone">{phone}</span>
             <span className="sw-user-status">● En línea</span>
@@ -1448,6 +1486,11 @@ function Header({ phone, onLogout }) {
                   className="sw-avatar"
                   style={{
                     background: `linear-gradient(135deg, ${from}, ${to})`,
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openContact(contact);
+                    setTimeout(() => openContactModal(), 10);
                   }}
                 >
                   {contact.avatar}
@@ -1592,7 +1635,18 @@ function Header({ phone, onLogout }) {
           className="sw-context-menu"
           style={{ top: contextMenu.y, left: contextMenu.x }}
         >
-          {contextMenu.type === "workspace" ? (
+          {contextMenu.type === "user" ? (
+            <button
+              className="sw-context-menu-option"
+              onClick={() => {
+                setContextMenu(null);
+                profilePicInputRef.current?.click();
+              }}
+            >
+              <span className="sw-context-menu-icon">📷</span>
+              <span className="sw-context-menu-name">Elegir foto de perfil</span>
+            </button>
+          ) : contextMenu.type === "workspace" ? (
             <>
               <button
                 className="sw-context-menu-option"
@@ -1768,7 +1822,9 @@ function Header({ phone, onLogout }) {
                 className="sw-chat-avatar-sm"
                 style={{
                   background: `linear-gradient(135deg, ${avatarColors[0]}, ${avatarColors[1]})`,
+                  cursor: "pointer"
                 }}
+                onClick={openContactModal}
               >
                 {activeContact.avatar}
               </div>
@@ -1776,7 +1832,7 @@ function Header({ phone, onLogout }) {
                 <div
                   style={{ display: "flex", alignItems: "center", gap: "8px" }}
                 >
-                  <span className="sw-chat-header-name">
+                  <span className="sw-chat-header-name" onClick={openContactModal} style={{ cursor: "pointer" }}>
                     {activeContact.name}
                   </span>
                   <button

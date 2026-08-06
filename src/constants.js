@@ -100,4 +100,8 @@ export const countries = [
   },
 ];
 
-export const API_URL = "https://swintchear-back.onrender.com/api";
+const configuredApiUrl = import.meta.env.DEV
+  ? "http://localhost:4000/api"
+  : "https://swintchear-back.onrender.com/api";
+
+export const API_URL = configuredApiUrl;
