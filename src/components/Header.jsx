@@ -232,11 +232,14 @@ function Header({ phone, onLogout }) {
   // Cerrar menús al hacer click fuera
   useEffect(() => {
     // Obtener datos del usuario (incluyendo foto de perfil)
-    instance.get("/me").then((res) => {
-      if (res.data.success && res.data.user.profile_pic) {
-        setUserProfilePic(res.data.user.profile_pic);
-      }
-    }).catch(err => console.error("Error al obtener datos del usuario", err));
+    instance
+      .get("/me")
+      .then((res) => {
+        if (res.data.success && res.data.user.profile_pic) {
+          setUserProfilePic(res.data.user.profile_pic);
+        }
+      })
+      .catch((err) => console.error("Error al obtener datos del usuario", err));
 
     function handleClickOutside(event) {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
@@ -1153,7 +1156,9 @@ function Header({ phone, onLogout }) {
     }));
 
     try {
-      const apiBaseUrl = import.meta.env.DEV ? "http://localhost:4000/api" : "https://swintchear-back.onrender.com/api";
+      const apiBaseUrl = import.meta.env.DEV
+        ? "http://localhost:4000/api"
+        : "https://swintchear-back-1.onrender.com/api";
       const response = await fetch(`${apiBaseUrl}/transcribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1208,7 +1213,9 @@ function Header({ phone, onLogout }) {
     reader.onloadend = async () => {
       const base64 = reader.result;
       try {
-        const res = await instance.post("/profile/picture", { imageBase64: base64 });
+        const res = await instance.post("/profile/picture", {
+          imageBase64: base64,
+        });
         if (res.data.success) {
           setUserProfilePic(res.data.profile_pic);
         }
@@ -1393,13 +1400,24 @@ function Header({ phone, onLogout }) {
         </div>
 
         {/* Perfil del usuario ────────────────────────────────────────────── */}
-        <div className="sw-user-card" onContextMenu={(e) => {
+        <div
+          className="sw-user-card"
+          onContextMenu={(e) => {
             e.preventDefault();
             setContextMenu({ type: "user", x: e.clientX, y: e.clientY });
-        }}>
-          <div className="sw-user-avatar" onClick={() => profilePicInputRef.current?.click()} style={{ cursor: "pointer", overflow: "hidden" }}>
+          }}
+        >
+          <div
+            className="sw-user-avatar"
+            onClick={() => profilePicInputRef.current?.click()}
+            style={{ cursor: "pointer", overflow: "hidden" }}
+          >
             {userProfilePic ? (
-              <img src={userProfilePic} alt="Perfil" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <img
+                src={userProfilePic}
+                alt="Perfil"
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
             ) : (
               <svg
                 viewBox="0 0 24 24"
@@ -1417,7 +1435,13 @@ function Header({ phone, onLogout }) {
             )}
             <span className="sw-status-dot online" />
           </div>
-          <input type="file" accept="image/*" ref={profilePicInputRef} onChange={handleProfilePicChange} style={{ display: "none" }} />
+          <input
+            type="file"
+            accept="image/*"
+            ref={profilePicInputRef}
+            onChange={handleProfilePicChange}
+            style={{ display: "none" }}
+          />
           <div className="sw-user-info">
             <span className="sw-user-phone">{phone}</span>
             <span className="sw-user-status">● En línea</span>
@@ -1644,7 +1668,9 @@ function Header({ phone, onLogout }) {
               }}
             >
               <span className="sw-context-menu-icon">📷</span>
-              <span className="sw-context-menu-name">Elegir foto de perfil</span>
+              <span className="sw-context-menu-name">
+                Elegir foto de perfil
+              </span>
             </button>
           ) : contextMenu.type === "workspace" ? (
             <>
@@ -1822,7 +1848,7 @@ function Header({ phone, onLogout }) {
                 className="sw-chat-avatar-sm"
                 style={{
                   background: `linear-gradient(135deg, ${avatarColors[0]}, ${avatarColors[1]})`,
-                  cursor: "pointer"
+                  cursor: "pointer",
                 }}
                 onClick={openContactModal}
               >
@@ -1832,7 +1858,11 @@ function Header({ phone, onLogout }) {
                 <div
                   style={{ display: "flex", alignItems: "center", gap: "8px" }}
                 >
-                  <span className="sw-chat-header-name" onClick={openContactModal} style={{ cursor: "pointer" }}>
+                  <span
+                    className="sw-chat-header-name"
+                    onClick={openContactModal}
+                    style={{ cursor: "pointer" }}
+                  >
                     {activeContact.name}
                   </span>
                   <button

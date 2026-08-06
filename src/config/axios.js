@@ -3,7 +3,7 @@ import axios from "axios";
 const getBaseUrl = () => {
   return import.meta.env.DEV
     ? "http://localhost:4000/api"
-    : "https://swintchear-back.onrender.com/api";
+    : "https://swintchear-back-1.onrender.com/api";
 };
 
 const instance = axios.create({

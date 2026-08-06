@@ -4,7 +4,7 @@ import { io } from "socket.io-client";
 const getSocketUrl = () => {
   return import.meta.env.DEV
     ? "http://localhost:4000"
-    : "https://swintchear-back.onrender.com";
+    : "https://swintchear-back-1.onrender.com";
 };
 
 const SOCKET_URL = getSocketUrl();
