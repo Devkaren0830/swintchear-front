@@ -12,5 +12,5 @@ export const socket = io(SOCKET_URL, {
   transports: ["websocket"],
   autoConnect: true,
   upgrade: false,
-  secure: false,
+  secure: true,
 });
