@@ -144,11 +144,14 @@ function Header({ phone, onLogout }) {
   const [messages, setMessages] = useState({}); // { contactPhone: [{from,text,time,id}] }
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
+  const [typingUsers, setTypingUsers] = useState({}); // { contactPhone: true/false }
   const [currentWorkspace, setCurrentWorkspace] = useState("personal");
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const typingTimeoutRef = useRef(null);
+  const typingUserTimeoutsRef = useRef({}); // para manejar timeout de cada usuario
   const isTypingRef = useRef(false);
+  const onlineUsersRef = useRef([]); // lista actual de usuarios en línea
 
   // Estados para switcher de workspaces
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
@@ -173,6 +176,8 @@ function Header({ phone, onLogout }) {
   const [savingNotificationSettings, setSavingNotificationSettings] =
     useState(false);
   const [notificationsPanelOpen, setNotificationsPanelOpen] = useState(false);
+  const [userLastSeen, setUserLastSeen] = useState({}); // { contactPhone: lastSeenDate }
+  const [readMessages, setReadMessages] = useState(new Set()); // IDs de mensajes leídos
 
   // Estados para grabadora de voz
   const [isRecording, setIsRecording] = useState(false);
@@ -320,6 +325,16 @@ function Header({ phone, onLogout }) {
     loadNotificationSettings();
   }, [phone]);
 
+  // Cleanup de timeouts de typing al desmontar
+  useEffect(() => {
+    return () => {
+      Object.values(typingUserTimeoutsRef.current).forEach(timeout => {
+        clearTimeout(timeout);
+      });
+      typingUserTimeoutsRef.current = {};
+    };
+  }, []);
+
   const activeContact = contacts.find((c) => c.phone === activeId) ?? null;
   const activeIdx = contacts.findIndex((c) => c.phone === activeId);
   const avatarColors =
@@ -346,9 +361,14 @@ function Header({ phone, onLogout }) {
             name: c.name || c.phone,
             phone: c.phone,
             avatar: (c.name || "U").substring(0, 2).toUpperCase(),
-            status: "offline",
+            status: onlineUsersRef.current.includes(c.phone)
+              ? "online"
+              : "offline",
             unread: 0,
             lastMsg: c.last_message || "",
+            lastMsgFrom: c.last_message_sender === phone ? "me" : "them",
+            lastMsgRead: !!c.last_message_read,
+            lastMsgId: c.last_message_id || null,
             time: c.last_message_time
               ? new Date(c.last_message_time).toLocaleTimeString("es-CO", {
                   hour: "2-digit",
@@ -426,6 +446,7 @@ function Header({ phone, onLogout }) {
               type: msg.type,
               audio: msg.audio,
               images: msg.images,
+              isRead: msg.isRead ?? false,
             },
           ],
         };
@@ -441,6 +462,9 @@ function Header({ phone, onLogout }) {
             return {
               ...c,
               lastMsg: preview,
+              lastMsgFrom: from,
+              lastMsgRead: from === "me" ? !!msg.isRead : false,
+              lastMsgId: msg.id,
               time: msg.time,
               unread: isCurrent ? 0 : (c.unread || 0) + 1,
             };
@@ -448,6 +472,20 @@ function Header({ phone, onLogout }) {
           return c;
         }),
       );
+
+      // Si el mensaje llega a un chat abierto, marcarlo como leído de inmediato
+      // para que el remitente vea el doble check azul
+      if (from === "them" && activeId === sender) {
+        socket.emit("mark_as_read", {
+          messageIds: [msg.id],
+          senderPhone: sender,
+        });
+        setReadMessages((prev) => {
+          const updated = new Set(prev);
+          updated.add(msg.id);
+          return updated;
+        });
+      }
     };
 
     // Escuchar confirmación de mensaje enviado
@@ -470,6 +508,7 @@ function Header({ phone, onLogout }) {
               type: msg.type,
               audio: msg.audio,
               images: msg.images,
+              isRead: msg.isRead ?? false,
             },
           ],
         };
@@ -484,6 +523,9 @@ function Header({ phone, onLogout }) {
             return {
               ...c,
               lastMsg: preview,
+              lastMsgFrom: "me",
+              lastMsgRead: !!msg.isRead,
+              lastMsgId: msg.id,
               time: msg.time,
             };
           }
@@ -498,9 +540,50 @@ function Header({ phone, onLogout }) {
         ...prev,
         [receiverPhone]: history,
       }));
+
+      // Sincronizar la tarjeta del contacto con el último mensaje real
+      const last = history[history.length - 1];
+      if (last) {
+        let preview = last.text;
+        if (last.type === "audio") preview = "🎤 Mensaje de voz";
+        else if (last.type === "image") preview = "🖼️ Foto";
+        setContacts((prev) =>
+          prev.map((c) =>
+            c.phone === receiverPhone
+              ? {
+                  ...c,
+                  lastMsg: preview,
+                  lastMsgFrom: last.from,
+                  lastMsgRead: last.from === "me" ? !!last.isRead : false,
+                  lastMsgId: last.id,
+                }
+              : c,
+          ),
+        );
+      }
+      
+      // Marcar mensajes recibidos como leídos
+      const receivedMessages = history
+        .filter(m => m.from === "them" && !m.isRead)
+        .map(m => m.id);
+      
+      if (receivedMessages.length > 0) {
+        socket.emit("mark_as_read", {
+          messageIds: receivedMessages,
+          senderPhone: activeId,
+        });
+        
+        // Actualizar estado local de mensajes leídos
+        setReadMessages((prev) => {
+          const updated = new Set(prev);
+          receivedMessages.forEach(id => updated.add(id));
+          return updated;
+        });
+      }
     };
 
     const handleActiveUsers = ({ online }) => {
+      onlineUsersRef.current = online;
       setOnlineUsers(online);
       setContacts((prev) =>
         prev.map((contact) => ({
@@ -510,7 +593,7 @@ function Header({ phone, onLogout }) {
       );
     };
 
-    const handleUserStatus = ({ phone: userPhone, status }) => {
+    const handleUserStatus = ({ phone: userPhone, status, lastSeen }) => {
       setContacts((prev) =>
         prev.map((contact) => {
           if (contact.phone !== userPhone) return contact;
@@ -520,13 +603,95 @@ function Header({ phone, onLogout }) {
           };
         }),
       );
+
+      // Mantener sincronizada la lista de usuarios en línea
+      setOnlineUsers((prev) => {
+        const isOnline = status === "online";
+        const next = isOnline
+          ? prev.includes(userPhone)
+            ? prev
+            : [...prev, userPhone]
+          : prev.filter((p) => p !== userPhone);
+        onlineUsersRef.current = next;
+        return next;
+      });
+
+      // Guardar el último visto
+      if (lastSeen) {
+        setUserLastSeen((prev) => ({
+          ...prev,
+          [userPhone]: lastSeen,
+        }));
+      }
+    };
+
+    const handleMessagesRead = ({ messageIds }) => {
+      // Marcar mensajes como leídos en el estado local
+      setReadMessages((prev) => {
+        const updated = new Set(prev);
+        messageIds.forEach(id => updated.add(id));
+        return updated;
+      });
+      
+      // Actualizar estado de mensajes localmente
+      setMessages((prev) => {
+        const updated = { ...prev };
+        Object.keys(updated).forEach(contact => {
+          updated[contact] = updated[contact].map(msg => 
+            messageIds.includes(msg.id) ? { ...msg, isRead: true } : msg
+          );
+        });
+        return updated;
+      });
+
+      // Marcar como leído el último mensaje del contacto correspondiente
+      setContacts((prev) =>
+        prev.map((contact) => {
+          if (contact.lastMsgId && messageIds.includes(contact.lastMsgId)) {
+            return { ...contact, lastMsgRead: true };
+          }
+          return contact;
+        }),
+      );
     };
 
     const handleTyping = ({ senderPhone }) => {
+      // Actualizar estado global de quién está escribiendo
+      setTypingUsers((prev) => ({
+        ...prev,
+        [senderPhone]: true,
+      }));
+      
+      // Actualizar indicador en chat actual
       if (senderPhone === activeId) setTyping(true);
+      
+      // Limpiar timeout anterior si existe
+      if (typingUserTimeoutsRef.current[senderPhone]) {
+        clearTimeout(typingUserTimeoutsRef.current[senderPhone]);
+      }
+      
+      // Auto-reset después de 3 segundos si no recibe otro evento
+      typingUserTimeoutsRef.current[senderPhone] = setTimeout(() => {
+        setTypingUsers((prev) => ({
+          ...prev,
+          [senderPhone]: false,
+        }));
+        delete typingUserTimeoutsRef.current[senderPhone];
+      }, 3000);
     };
 
     const handleStopTyping = ({ senderPhone }) => {
+      // Limpiar timeout si existe
+      if (typingUserTimeoutsRef.current[senderPhone]) {
+        clearTimeout(typingUserTimeoutsRef.current[senderPhone]);
+        delete typingUserTimeoutsRef.current[senderPhone];
+      }
+      
+      setTypingUsers((prev) => ({
+        ...prev,
+        [senderPhone]: false,
+      }));
+      
       if (senderPhone === activeId) setTyping(false);
     };
 
@@ -537,6 +702,7 @@ function Header({ phone, onLogout }) {
     socket.on("user_status", handleUserStatus);
     socket.on("typing", handleTyping);
     socket.on("stop_typing", handleStopTyping);
+    socket.on("messages_read", handleMessagesRead);
 
     return () => {
       socket.off("receive_message", (msg) => handleReceiveMessage(msg));
@@ -546,6 +712,7 @@ function Header({ phone, onLogout }) {
       socket.off("user_status", handleUserStatus);
       socket.off("typing", handleTyping);
       socket.off("stop_typing", handleStopTyping);
+      socket.off("messages_read", handleMessagesRead);
     };
   }, [activeId, phone]);
 
@@ -575,7 +742,7 @@ function Header({ phone, onLogout }) {
       prev.map((c) => (c.phone === contact.phone ? { ...c, unread: 0 } : c)),
     );
 
-    const verifyActive = onlineUsers.includes(contact.phone);
+    const verifyActive = onlineUsersRef.current.includes(contact.phone);
 
     console.log(contact);
 
@@ -593,6 +760,19 @@ function Header({ phone, onLogout }) {
           c.phone === contact.phone ? { ...c, status: "offline" } : c,
         ),
       );
+      
+      // Obtener el último visto del usuario si está offline
+      socket.emit("get_user_status", {
+        userPhone: contact.phone,
+        callback: (status) => {
+          if (status.lastSeen) {
+            setUserLastSeen((prev) => ({
+              ...prev,
+              [contact.phone]: status.lastSeen,
+            }));
+          }
+        },
+      });
     }
 
     socket.emit("load_history", {
@@ -948,7 +1128,9 @@ function Header({ phone, onLogout }) {
                 name: contact.name,
                 phone: contact.phone,
                 avatar: contact.avatar,
-                status: "online",
+                status: onlineUsersRef.current.includes(contact.phone)
+                  ? "online"
+                  : "offline",
                 unread: 0,
                 lastMsg: "",
                 time: "",
@@ -1073,6 +1255,25 @@ function Header({ phone, onLogout }) {
     const m = String(Math.floor(secs / 60)).padStart(2, "0");
     const s = String(secs % 60).padStart(2, "0");
     return `${m}:${s}`;
+  };
+
+  // Formatear tiempo de última conexión
+  const formatLastSeen = (lastSeenDate) => {
+    if (!lastSeenDate) return "hace poco";
+    
+    const last = new Date(lastSeenDate);
+    const now = new Date();
+    const diffMs = now - last;
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMs / 3600000);
+    const diffDays = Math.floor(diffMs / 86400000);
+    
+    if (diffMins < 1) return "hace un momento";
+    if (diffMins < 60) return `hace ${diffMins}m`;
+    if (diffHours < 24) return `hace ${diffHours}h`;
+    if (diffDays < 7) return `hace ${diffDays}d`;
+    
+    return last.toLocaleDateString("es-CO");
   };
 
   // Mostrar errores en UI
@@ -1523,11 +1724,23 @@ function Header({ phone, onLogout }) {
                 <div className="sw-contact-body">
                   <div className="sw-contact-top">
                     <span className="sw-contact-name">{contact.name}</span>
-                    <span className="sw-contact-time">{contact.time}</span>
+                    <span className="sw-contact-time">
+                      {typingUsers[contact.phone] ? "ahora" : contact.time}
+                    </span>
                   </div>
                   <div className="sw-contact-bottom">
-                    <span className="sw-contact-preview">
-                      {contact.lastMsg}
+                    <span className={`sw-contact-preview ${typingUsers[contact.phone] ? "typing" : ""}`}>
+                      {typingUsers[contact.phone] 
+                        ? `✏️ escribiendo...` 
+                        : contact.lastMsgFrom === "me" && (
+                            <span className={`sw-contact-read-check ${contact.lastMsgRead ? "read" : ""}`}>
+                              {contact.lastMsgRead ? "✓✓" : "✓"}
+                            </span>
+                          )}
+                      {typingUsers[contact.phone] ? "" : contact.lastMsg}
+                    </span>
+                    <span className={`sw-contact-status-indicator ${contact.status}`}>
+                      {contact.status === "online" ? "● En línea" : ""}
                     </span>
                     {contact.unread > 0 && (
                       <span className="sw-unread-badge">{contact.unread}</span>
@@ -1882,10 +2095,12 @@ function Header({ phone, onLogout }) {
                   className={`sw-chat-header-status ${activeContact.status}`}
                 >
                   {typing
-                    ? "escribiendo..."
+                    ? "✏️ escribiendo..."
                     : activeContact.status === "online"
                       ? "● En línea"
-                      : "○ Desconectado"}
+                      : userLastSeen[activeId]
+                        ? `○ Visto hace ${formatLastSeen(userLastSeen[activeId])}`
+                        : "○ Desconectado"}
                 </span>
               </div>
               <div className="sw-chat-header-actions">
@@ -2082,6 +2297,15 @@ function Header({ phone, onLogout }) {
                       <span className="sw-bubble-text">{msg.text}</span>
                     )}
                     <span className="sw-bubble-time">{msg.time}</span>
+                    {msg.from === "me" && (
+                      <span className="sw-message-status">
+                        {msg.isRead ? (
+                          <span className="sw-double-check-blue">✓✓</span>
+                        ) : (
+                          <span className="sw-single-check">✓</span>
+                        )}
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}
