@@ -328,7 +328,7 @@ function Header({ phone, onLogout }) {
   // Cleanup de timeouts de typing al desmontar
   useEffect(() => {
     return () => {
-      Object.values(typingUserTimeoutsRef.current).forEach(timeout => {
+      Object.values(typingUserTimeoutsRef.current).forEach((timeout) => {
         clearTimeout(timeout);
       });
       typingUserTimeoutsRef.current = {};
@@ -561,22 +561,22 @@ function Header({ phone, onLogout }) {
           ),
         );
       }
-      
+
       // Marcar mensajes recibidos como leídos
       const receivedMessages = history
-        .filter(m => m.from === "them" && !m.isRead)
-        .map(m => m.id);
-      
+        .filter((m) => m.from === "them" && !m.isRead)
+        .map((m) => m.id);
+
       if (receivedMessages.length > 0) {
         socket.emit("mark_as_read", {
           messageIds: receivedMessages,
           senderPhone: activeId,
         });
-        
+
         // Actualizar estado local de mensajes leídos
         setReadMessages((prev) => {
           const updated = new Set(prev);
-          receivedMessages.forEach(id => updated.add(id));
+          receivedMessages.forEach((id) => updated.add(id));
           return updated;
         });
       }
@@ -629,16 +629,16 @@ function Header({ phone, onLogout }) {
       // Marcar mensajes como leídos en el estado local
       setReadMessages((prev) => {
         const updated = new Set(prev);
-        messageIds.forEach(id => updated.add(id));
+        messageIds.forEach((id) => updated.add(id));
         return updated;
       });
-      
+
       // Actualizar estado de mensajes localmente
       setMessages((prev) => {
         const updated = { ...prev };
-        Object.keys(updated).forEach(contact => {
-          updated[contact] = updated[contact].map(msg => 
-            messageIds.includes(msg.id) ? { ...msg, isRead: true } : msg
+        Object.keys(updated).forEach((contact) => {
+          updated[contact] = updated[contact].map((msg) =>
+            messageIds.includes(msg.id) ? { ...msg, isRead: true } : msg,
           );
         });
         return updated;
@@ -661,15 +661,15 @@ function Header({ phone, onLogout }) {
         ...prev,
         [senderPhone]: true,
       }));
-      
+
       // Actualizar indicador en chat actual
       if (senderPhone === activeId) setTyping(true);
-      
+
       // Limpiar timeout anterior si existe
       if (typingUserTimeoutsRef.current[senderPhone]) {
         clearTimeout(typingUserTimeoutsRef.current[senderPhone]);
       }
-      
+
       // Auto-reset después de 3 segundos si no recibe otro evento
       typingUserTimeoutsRef.current[senderPhone] = setTimeout(() => {
         setTypingUsers((prev) => ({
@@ -686,12 +686,12 @@ function Header({ phone, onLogout }) {
         clearTimeout(typingUserTimeoutsRef.current[senderPhone]);
         delete typingUserTimeoutsRef.current[senderPhone];
       }
-      
+
       setTypingUsers((prev) => ({
         ...prev,
         [senderPhone]: false,
       }));
-      
+
       if (senderPhone === activeId) setTyping(false);
     };
 
@@ -760,7 +760,7 @@ function Header({ phone, onLogout }) {
           c.phone === contact.phone ? { ...c, status: "offline" } : c,
         ),
       );
-      
+
       // Obtener el último visto del usuario si está offline
       socket.emit("get_user_status", {
         userPhone: contact.phone,
@@ -1260,19 +1260,19 @@ function Header({ phone, onLogout }) {
   // Formatear tiempo de última conexión
   const formatLastSeen = (lastSeenDate) => {
     if (!lastSeenDate) return "hace poco";
-    
+
     const last = new Date(lastSeenDate);
     const now = new Date();
     const diffMs = now - last;
     const diffMins = Math.floor(diffMs / 60000);
     const diffHours = Math.floor(diffMs / 3600000);
     const diffDays = Math.floor(diffMs / 86400000);
-    
+
     if (diffMins < 1) return "hace un momento";
     if (diffMins < 60) return `hace ${diffMins}m`;
     if (diffHours < 24) return `hace ${diffHours}h`;
     if (diffDays < 7) return `hace ${diffDays}d`;
-    
+
     return last.toLocaleDateString("es-CO");
   };
 
@@ -1729,17 +1729,23 @@ function Header({ phone, onLogout }) {
                     </span>
                   </div>
                   <div className="sw-contact-bottom">
-                    <span className={`sw-contact-preview ${typingUsers[contact.phone] ? "typing" : ""}`}>
-                      {typingUsers[contact.phone] 
-                        ? `✏️ escribiendo...` 
+                    <span
+                      className={`sw-contact-preview ${typingUsers[contact.phone] ? "typing" : ""}`}
+                    >
+                      {typingUsers[contact.phone]
+                        ? `✏️ escribiendo...`
                         : contact.lastMsgFrom === "me" && (
-                            <span className={`sw-contact-read-check ${contact.lastMsgRead ? "read" : ""}`}>
+                            <span
+                              className={`sw-contact-read-check ${contact.lastMsgRead ? "read" : ""}`}
+                            >
                               {contact.lastMsgRead ? "✓✓" : "✓"}
                             </span>
                           )}
                       {typingUsers[contact.phone] ? "" : contact.lastMsg}
                     </span>
-                    <span className={`sw-contact-status-indicator ${contact.status}`}>
+                    <span
+                      className={`sw-contact-status-indicator ${contact.status}`}
+                    >
                       {contact.status === "online" ? "● En línea" : ""}
                     </span>
                     {contact.unread > 0 && (

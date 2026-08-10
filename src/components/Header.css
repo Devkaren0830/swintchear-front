@@ -2784,7 +2784,8 @@
 
 /* Animación de pulseo para indicador de escribiendo */
 @keyframes pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 1;
   }
   50% {
