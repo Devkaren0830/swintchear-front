@@ -133,10 +133,11 @@ function Login({ onSuccess }) {
           );
         }
       })
-      .catch(() => {
+      .catch((err) => {
         setIsLoading(false);
+        const serverMsg = err.response?.data?.message;
         setError(
-          "No se pudo conectar con el servidor. ¿Está encendido el Backend?",
+          serverMsg || "Error en el servidor. Intenta de nuevo más tarde.",
         );
       });
   };
