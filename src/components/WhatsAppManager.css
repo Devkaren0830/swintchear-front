@@ -1,0 +1,78 @@
+.whatsapp-manager-body {
+  padding: 20px 0;
+  text-align: center;
+}
+
+.whatsapp-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-muted);
+}
+
+.whatsapp-status-icon {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.whatsapp-status-icon.success {
+  background: rgba(37, 211, 102, 0.1);
+  color: #25D366;
+}
+
+.whatsapp-status-icon.warning {
+  background: rgba(245, 158, 11, 0.1);
+  color: #F59E0B;
+}
+
+.whatsapp-connected h3,
+.whatsapp-disconnected h3,
+.whatsapp-qr-section h3 {
+  margin: 0 0 8px;
+  color: var(--text-primary);
+  font-size: 1.2rem;
+}
+
+.whatsapp-connected p,
+.whatsapp-disconnected p,
+.whatsapp-qr-section p {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin-bottom: 20px;
+}
+
+.whatsapp-qr-section p {
+  margin-bottom: 8px;
+  text-align: left;
+}
+
+.qr-container {
+  margin-top: 20px;
+  background: white;
+  padding: 16px;
+  border-radius: 12px;
+  display: inline-block;
+}
+
+.qr-container img {
+  display: block;
+  width: 268px;
+  height: 268px;
+}
+
+.sw-btn-danger {
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.2);
+}
+
+.sw-btn-danger:hover {
+  background: rgba(239, 68, 68, 0.2);
+}

@@ -834,6 +834,68 @@
   cursor: wait;
 }
 
+/* ── Modal Confirmar Eliminar Contacto ── */
+.sw-delete-confirm-modal {
+  width: min(380px, 100%);
+  background: rgba(15, 23, 42, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(2, 6, 23, 0.45);
+  padding: 28px 24px 20px;
+  text-align: center;
+}
+
+.sw-delete-confirm-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(239, 68, 68, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 16px;
+  color: #ef4444;
+}
+
+.sw-delete-confirm-modal h3 {
+  margin: 0 0 8px;
+  color: #f8fafc;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.sw-delete-confirm-modal p {
+  margin: 0 0 20px;
+  color: #94a3b8;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.sw-delete-confirm-modal p strong {
+  color: #f8fafc;
+}
+
+.sw-delete-confirm-modal .sw-contact-modal-actions {
+  justify-content: center;
+  gap: 12px;
+}
+
+.sw-delete-confirm-btn {
+  border: none;
+  border-radius: 10px;
+  padding: 10px 20px;
+  font-weight: 700;
+  cursor: pointer;
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  color: white;
+  font-size: 0.95rem;
+  transition: opacity 0.2s;
+}
+
+.sw-delete-confirm-btn:hover {
+  opacity: 0.9;
+}
+
 /* Avatar del contacto */
 .sw-avatar {
   width: 44px;
@@ -2517,6 +2579,33 @@
   opacity: 1;
   visibility: visible;
   transform: translateX(0);
+}
+
+/* ── Separador del Menú Contextual ── */
+.sw-context-menu-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.12);
+  margin: 4px 0;
+}
+
+/* ── Opción de eliminar en menú contextual ── */
+.sw-context-delete {
+  color: #ef4444 !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  margin-top: 4px;
+  padding-top: 8px;
+}
+
+.sw-context-delete:hover {
+  background: rgba(239, 68, 68, 0.15) !important;
+}
+
+.sw-context-delete .sw-context-menu-icon {
+  color: #ef4444;
+}
+
+.sw-context-delete:hover .sw-context-menu-icon {
+  color: #ef4444;
 }
 
 /* ── Respuestas Rápidas ── */

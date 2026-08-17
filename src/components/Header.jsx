@@ -3,6 +3,7 @@ import "./Header.css";
 import { socket } from "../services/socket.js";
 import instance from "../config/axios.js";
 import { playNotificationSound } from "../services/notificationSound.js";
+import WhatsAppManager from "./WhatsAppManager.jsx";
 
 const AVATAR_COLORS = [
   ["#10b981", "#059669"],
@@ -159,6 +160,7 @@ function Header({ phone, onLogout }) {
   // Estados para menú y modal de nueva conversación
   const [menuOpen, setMenuOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [whatsAppManagerOpen, setWhatsAppManagerOpen] = useState(false);
   const [newPhone, setNewPhone] = useState("");
   const [newCountry, setNewCountry] = useState(countries[0]);
   const [modalError, setModalError] = useState("");
@@ -178,6 +180,10 @@ function Header({ phone, onLogout }) {
   const [notificationsPanelOpen, setNotificationsPanelOpen] = useState(false);
   const [userLastSeen, setUserLastSeen] = useState({}); // { contactPhone: lastSeenDate }
   const [readMessages, setReadMessages] = useState(new Set()); // IDs de mensajes leídos
+
+  // Estado para modal de confirmación de eliminar contacto
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteContactTarget, setDeleteContactTarget] = useState(null);
 
   // Estados para grabadora de voz
   const [isRecording, setIsRecording] = useState(false);
@@ -452,8 +458,34 @@ function Header({ phone, onLogout }) {
         };
       });
 
-      setContacts((prev) =>
-        prev.map((c) => {
+      setContacts((prev) => {
+        const exists = prev.some((c) => c.phone === sender);
+        
+        // Si el contacto no existe, crearlo automáticamente
+        if (!exists && from === "them") {
+          let preview = msg.text;
+          if (msg.type === "audio") preview = "🎤 Mensaje de voz";
+          else if (msg.type === "image") preview = "🖼️ Foto";
+          
+          const newContact = {
+            id: sender,
+            name: sender,
+            phone: sender,
+            avatar: sender.substring(0, 2).toUpperCase(),
+            status: onlineUsersRef.current.includes(sender) ? "online" : "offline",
+            unread: 1,
+            lastMsg: preview,
+            lastMsgFrom: "them",
+            lastMsgRead: false,
+            lastMsgId: msg.id,
+            time: msg.time,
+            workspace: currentWorkspace,
+          };
+          
+          return [newContact, ...prev];
+        }
+        
+        return prev.map((c) => {
           if (c.phone === sender) {
             const isCurrent = activeId === sender;
             let preview = msg.text;
@@ -470,8 +502,8 @@ function Header({ phone, onLogout }) {
             };
           }
           return c;
-        }),
-      );
+        });
+      });
 
       // Si el mensaje llega a un chat abierto, marcarlo como leído de inmediato
       // para que el remitente vea el doble check azul
@@ -784,15 +816,49 @@ function Header({ phone, onLogout }) {
   };
 
   /* Enviar mensaje real a través de Socket */
+  const ensureContactSaved = (contactPhone) => {
+    if (!contactPhone) return;
+    const exists = contacts.some((c) => c.phone === contactPhone);
+    if (exists) return;
+
+    instance
+      .post("/contacts", { phone: contactPhone, name: "" })
+      .then((res) => {
+        if (res.data && res.data.success) {
+          const c = res.data.contact;
+          setContacts((prev) => {
+            if (prev.some((x) => x.phone === c.phone)) return prev;
+            return [
+              {
+                id: c.phone,
+                name: c.name || c.phone,
+                phone: c.phone,
+                avatar: (c.name || "U").substring(0, 2).toUpperCase(),
+                status: onlineUsersRef.current.includes(c.phone)
+                  ? "online"
+                  : "offline",
+                unread: 0,
+                lastMsg: "",
+                lastMsgFrom: "",
+                lastMsgRead: false,
+                lastMsgId: null,
+                time: "",
+                workspace: c.workspace || "personal",
+              },
+              ...prev,
+            ];
+          });
+        }
+      })
+      .catch(() => {});
+  };
+
   const sendMessage = () => {
     const text = input.trim();
 
     if (!text || !activeId) return;
 
-    console.log("Enviando mensaje a:", activeId);
-    console.log("Mensaje:", text);
-    console.log("Teléfono del remitente:", phone);
-    console.log("Teléfono del destinatario:", activeId);
+    ensureContactSaved(activeId);
 
     socket.emit("send_message", {
       senderPhone: phone,
@@ -905,6 +971,7 @@ function Header({ phone, onLogout }) {
   const sendVoiceMessage = () => {
     if (!audioURL || !activeId) return;
 
+    ensureContactSaved(activeId);
     setIsAudioLoading(true);
     setError(null);
 
@@ -988,7 +1055,8 @@ function Header({ phone, onLogout }) {
 
   const sendImageMessages = () => {
     if (imagePreviews.length === 0 || !activeId) return;
-    console.log("Images", imagePreviews);
+
+    ensureContactSaved(activeId);
 
     imagePreviews.forEach((img) => {
       socket.emit("send_message", {
@@ -1100,6 +1168,35 @@ function Header({ phone, onLogout }) {
       })
       .catch((err) => console.error("Error al mover contacto:", err))
       .finally(() => setContextMenu(null));
+  };
+
+  const deleteContact = (contact) => {
+    if (!contact || !contact.phone) return;
+    setContextMenu(null);
+    setDeleteContactTarget(contact);
+    setDeleteConfirmOpen(true);
+  };
+
+  const confirmDeleteContact = () => {
+    if (!deleteContactTarget) return;
+
+    instance
+      .delete("/contacts", { data: { phone: deleteContactTarget.phone } })
+      .then((res) => {
+        if (res.data && res.data.success) {
+          setContacts((prev) => prev.filter((c) => c.phone !== deleteContactTarget.phone));
+          
+          if (activeId === deleteContactTarget.phone) {
+            setActiveId(null);
+            setSidebarOpen(true);
+          }
+        }
+      })
+      .catch((err) => console.error("Error al eliminar contacto:", err))
+      .finally(() => {
+        setDeleteConfirmOpen(false);
+        setDeleteContactTarget(null);
+      });
   };
 
   // Iniciar conversación verificando si existe el número
@@ -1879,18 +1976,32 @@ function Header({ phone, onLogout }) {
           style={{ top: contextMenu.y, left: contextMenu.x }}
         >
           {contextMenu.type === "user" ? (
-            <button
-              className="sw-context-menu-option"
-              onClick={() => {
-                setContextMenu(null);
-                profilePicInputRef.current?.click();
-              }}
-            >
-              <span className="sw-context-menu-icon">📷</span>
-              <span className="sw-context-menu-name">
-                Elegir foto de perfil
-              </span>
-            </button>
+            <>
+              <button
+                className="sw-context-menu-option"
+                onClick={() => {
+                  setContextMenu(null);
+                  profilePicInputRef.current?.click();
+                }}
+              >
+                <span className="sw-context-menu-icon">📷</span>
+                <span className="sw-context-menu-name">
+                  Elegir foto de perfil
+                </span>
+              </button>
+              <button
+                className="sw-context-menu-option"
+                onClick={() => {
+                  setContextMenu(null);
+                  setWhatsAppManagerOpen(true);
+                }}
+              >
+                <span className="sw-context-menu-icon">📱</span>
+                <span className="sw-context-menu-name">
+                  Gestión de WhatsApp
+                </span>
+              </button>
+            </>
           ) : contextMenu.type === "workspace" ? (
             <>
               <button
@@ -1917,8 +2028,62 @@ function Header({ phone, onLogout }) {
               </button>
             </>
           ) : (
-            <div className="sw-context-menu-has-submenu">
-              <button className="sw-context-menu-option">
+            <>
+              <div className="sw-context-menu-has-submenu">
+                <button className="sw-context-menu-option">
+                  <span className="sw-context-menu-icon">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      width="16"
+                      height="16"
+                    >
+                      <path d="M4 12h16M14 6l6 6-6 6" />
+                    </svg>
+                  </span>
+                  <span className="sw-context-menu-name">Mover a...</span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    width="14"
+                    height="14"
+                    style={{ marginLeft: "auto", opacity: 0.5 }}
+                  >
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </button>
+
+                <div className="sw-context-submenu">
+                  {WORKSPACES.map((ws) => (
+                    <button
+                      key={ws.id}
+                      className={`sw-context-menu-option ${contextMenu.contact.workspace === ws.id ? "active" : ""}`}
+                      data-workspace={ws.id}
+                      onClick={() =>
+                        moveContactToWorkspace(contextMenu.contact, ws.id)
+                      }
+                    >
+                      <span className="sw-context-menu-icon">{ws.icon}</span>
+                      <span className="sw-context-menu-name">{ws.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sw-context-menu-divider"></div>
+
+              <button
+                className="sw-context-menu-option sw-context-delete"
+                onClick={() => deleteContact(contextMenu.contact)}
+              >
                 <span className="sw-context-menu-icon">
                   <svg
                     viewBox="0 0 24 24"
@@ -1930,41 +2095,12 @@ function Header({ phone, onLogout }) {
                     width="16"
                     height="16"
                   >
-                    <path d="M4 12h16M14 6l6 6-6 6" />
+                    <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                   </svg>
                 </span>
-                <span className="sw-context-menu-name">Mover a...</span>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  width="14"
-                  height="14"
-                  style={{ marginLeft: "auto", opacity: 0.5 }}
-                >
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
+                <span className="sw-context-menu-name">Eliminar contacto</span>
               </button>
-
-              <div className="sw-context-submenu">
-                {WORKSPACES.map((ws) => (
-                  <button
-                    key={ws.id}
-                    className={`sw-context-menu-option ${contextMenu.contact.workspace === ws.id ? "active" : ""}`}
-                    data-workspace={ws.id}
-                    onClick={() =>
-                      moveContactToWorkspace(contextMenu.contact, ws.id)
-                    }
-                  >
-                    <span className="sw-context-menu-icon">{ws.icon}</span>
-                    <span className="sw-context-menu-name">{ws.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            </>
           )}
         </div>
       )}
@@ -2034,6 +2170,62 @@ function Header({ phone, onLogout }) {
                 disabled={savingContact}
               >
                 {savingContact ? "Guardando..." : "Guardar contacto"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal Confirmar Eliminar Contacto ───────────────────────── */}
+      {deleteConfirmOpen && deleteContactTarget && (
+        <div
+          className="sw-contact-modal-overlay"
+          onClick={() => {
+            setDeleteConfirmOpen(false);
+            setDeleteContactTarget(null);
+          }}
+        >
+          <div
+            className="sw-delete-confirm-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sw-delete-confirm-icon">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                width="32"
+                height="32"
+              >
+                <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                <line x1="10" y1="11" x2="10" y2="17" />
+                <line x1="14" y1="11" x2="14" y2="17" />
+              </svg>
+            </div>
+            <h3>Eliminar contacto</h3>
+            <p>
+              ¿Seguro que quieres eliminar a{" "}
+              <strong>{deleteContactTarget.name || deleteContactTarget.phone}</strong>{" "}
+              de tus contactos?
+            </p>
+            <div className="sw-contact-modal-actions">
+              <button
+                className="sw-contact-modal-secondary"
+                onClick={() => {
+                  setDeleteConfirmOpen(false);
+                  setDeleteContactTarget(null);
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                className="sw-delete-confirm-btn"
+                onClick={confirmDeleteContact}
+              >
+                Eliminar
               </button>
             </div>
           </div>
@@ -3073,6 +3265,11 @@ function Header({ phone, onLogout }) {
           />
         </div>
       )}
+      {/* ── WhatsApp Manager Modal ──────────────────────── */}
+      <WhatsAppManager
+        isOpen={whatsAppManagerOpen}
+        onClose={() => setWhatsAppManagerOpen(false)}
+      />
     </div>
   );
 }
