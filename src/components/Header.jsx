@@ -1454,7 +1454,7 @@ function Header({ phone, onLogout }) {
     }));
 
     try {
-      const apiBaseUrl = "https://swintchear-back.onrender.com/api";
+      const apiBaseUrl = "http://localhost:4000/api";
       const response = await fetch(`${apiBaseUrl}/transcribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
