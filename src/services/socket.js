@@ -2,6 +2,7 @@
 import { io } from "socket.io-client";
 
 const getSocketUrl = () => {
+  if (import.meta.env.VITE_SOCKET_URL) return import.meta.env.VITE_SOCKET_URL;
   return import.meta.env.DEV
     ? "http://localhost:4000"
     : "https://swintchear-back.onrender.com";
@@ -14,5 +15,4 @@ export const socket = io(SOCKET_URL, {
   transports: ["websocket"],
   autoConnect: true,
   upgrade: false,
-  secure: true,
 });

@@ -1,11 +1,20 @@
 import React, { useState, useEffect } from "react";
+import axios from "axios";
 import instance from "../config/axios.js";
 import "./WhatsAppManager.css";
 
-function WhatsAppManager({ isOpen, onClose }) {
+// Cliente propio para las llamadas de admin: envía el token de administrador
+// y NO usa el interceptor de axios.js (evita el redirect en caso de 401).
+const adminApi = axios.create({
+  baseURL: instance.defaults.baseURL,
+});
+
+function WhatsAppManager({ isOpen, onClose, inline, adminToken }) {
   const [status, setStatus] = useState("loading"); // loading, connected, disconnected, waiting_qr
   const [qrCode, setQrCode] = useState(null);
   const [error, setError] = useState("");
+
+  const authHeaders = adminToken ? { Authorization: adminToken } : {};
 
   useEffect(() => {
     if (isOpen) {
@@ -16,23 +25,29 @@ function WhatsAppManager({ isOpen, onClose }) {
       }, 5000);
       return () => clearInterval(interval);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   const fetchStatus = async () => {
     try {
-      const res = await instance.get("/whatsapp-qr");
+      setError("");
+      const res = await adminApi.get("/whatsapp-qr", { headers: authHeaders });
       setStatus(res.data.status || "disconnected");
       setQrCode(res.data.qr || null);
     } catch (err) {
       console.error("Error fetching WhatsApp status:", err);
-      setError("Error al obtener el estado de WhatsApp.");
+      if (err?.response?.status === 401) {
+        setError("Tu sesión de administrador expiró. Cierra y abre el panel de nuevo.");
+      } else {
+        setError("Error al obtener el estado de WhatsApp.");
+      }
     }
   };
 
   const handleLogout = async () => {
     try {
       setStatus("loading");
-      await instance.post("/whatsapp-logout");
+      await adminApi.post("/whatsapp-logout", {}, { headers: authHeaders });
       setTimeout(fetchStatus, 2000);
     } catch (err) {
       console.error("Error logging out WhatsApp:", err);
@@ -43,13 +58,14 @@ function WhatsAppManager({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  return (
-    <div className="sw-modal-overlay" onClick={onClose}>
-      <div className="sw-modal" onClick={(e) => e.stopPropagation()}>
+  const content = (
+    <div className={`sw-modal ${inline ? "inline-modal" : ""}`} onClick={(e) => e.stopPropagation()}>
+      {!inline && (
         <div className="sw-modal-header">
           <h2>Gestión de WhatsApp</h2>
           <button className="sw-modal-close" onClick={onClose}>×</button>
         </div>
+      )}
         
         <div className="whatsapp-manager-body">
           {error && <div className="sw-modal-error">{error}</div>}
@@ -86,6 +102,11 @@ function WhatsAppManager({ isOpen, onClose }) {
               <div className="qr-container">
                 <img src={qrCode} alt="WhatsApp QR Code" />
               </div>
+              <div style={{ marginTop: "1rem" }}>
+                <button className="sw-btn sw-btn-danger" onClick={handleLogout}>
+                  Reiniciar Conexión
+                </button>
+              </div>
             </div>
           )}
 
@@ -100,10 +121,24 @@ function WhatsAppManager({ isOpen, onClose }) {
               </div>
               <h3>WhatsApp Desconectado</h3>
               <p>Esperando a que el servicio se reinicie para mostrar un nuevo QR...</p>
+              <div style={{ marginTop: "1rem" }}>
+                <button className="sw-btn sw-btn-danger" onClick={handleLogout}>
+                  Forzar Reinicio de Sesión
+                </button>
+              </div>
             </div>
           )}
         </div>
       </div>
+  );
+
+  if (inline) {
+    return content;
+  }
+
+  return (
+    <div className="sw-modal-overlay" onClick={onClose}>
+      {content}
     </div>
   );
 }

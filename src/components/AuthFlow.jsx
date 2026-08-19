@@ -5,6 +5,7 @@ import Login from "./Login_Swinchear.jsx";
 import VerificarCodigo from "./VerificarCodigo.jsx";
 import Inicio from "./Inicio.jsx";
 import authConfig from "../config/auth.js";
+import AdminPanel from "./AdminPanel.jsx";
 
 function AuthFlow() {
   const [step, setStep] = useState(1);
@@ -12,6 +13,7 @@ function AuthFlow() {
   const [selectedCountry, setSelectedCountry] = useState(null);
   const [authPhone, setAuthPhone] = useState("");
   const [deliveryMethod, setDeliveryMethod] = useState("whatsapp");
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
 
   // Al montar: comprobar si ya hay sesión activa
   useEffect(() => {
@@ -97,12 +99,23 @@ function AuthFlow() {
       <footer className="footer-info">
         <span>
           Impulsado por{" "}
-          <a href="#" onClick={(e) => e.preventDefault()}>
+          <a href="#" onClick={(e) => { e.preventDefault(); setShowAdminPanel(true); }}>
             Switchear Inc.
           </a>{" "}
           &copy; 2026
         </span>
+        <div style={{ marginTop: "10px" }}>
+          <a href="#" onClick={(e) => { e.preventDefault(); setShowAdminPanel(true); }} style={{ color: "var(--text-muted)", fontSize: "11px", textDecoration: "underline" }}>
+            Acceso Administrador
+          </a>
+        </div>
       </footer>
+
+      {/* Admin Panel Modal */}
+      <AdminPanel
+        isOpen={showAdminPanel}
+        onClose={() => setShowAdminPanel(false)}
+      />
     </div>
   );
 }
