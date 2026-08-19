@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const getBaseUrl = () => "http://localhost:4000/api";
+const getBaseUrl = () => "https://swintchear-back.onrender.com/api";
 
 const instance = axios.create({
   baseURL: getBaseUrl(),

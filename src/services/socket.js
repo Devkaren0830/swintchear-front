@@ -1,7 +1,7 @@
 // src/services/socket.js
 import { io } from "socket.io-client";
 
-const SOCKET_URL = "http://localhost:4000";
+const SOCKET_URL = "https://swintchear-back.onrender.com";
 
 // Conectamos una sola vez al cargar la aplicación
 export const socket = io(SOCKET_URL, {
