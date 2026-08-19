@@ -100,10 +100,4 @@ export const countries = [
   },
 ];
 
-const configuredApiUrl =
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.DEV
-    ? "http://localhost:4000/api"
-    : "https://swintchear-back.onrender.com/api");
-
-export const API_URL = configuredApiUrl;
+export const API_URL = "https://swintchear-back.onrender.com/api";
