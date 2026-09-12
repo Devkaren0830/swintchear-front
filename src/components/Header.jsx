@@ -4,6 +4,18 @@ import { socket } from "../services/socket.js";
 import instance from "../config/axios.js";
 import { playNotificationSound } from "../services/notificationSound.js";
 import WhatsAppManager from "./WhatsAppManager.jsx";
+import NotificationsPanel from "./chat/NotificationsPanel.jsx";
+import ContextMenu from "./chat/ContextMenu.jsx";
+import ContactModal from "./chat/ContactModal.jsx";
+import DeleteContactConfirmModal from "./chat/DeleteContactConfirmModal.jsx";
+import LeaveGroupConfirmModal from "./chat/LeaveGroupConfirmModal.jsx";
+import NewConversationModal from "./chat/NewConversationModal.jsx";
+import ImageLightbox from "./chat/ImageLightbox.jsx";
+import CreateGroupModal from "./chat/CreateGroupModal.jsx";
+import GroupInfoPanel from "./chat/GroupInfoPanel.jsx";
+import AddMemberModal from "./chat/AddMemberModal.jsx";
+import MessageBubble from "./chat/MessageBubble.jsx";
+import GroupMessageBubble from "./chat/GroupMessageBubble.jsx";
 
 const AVATAR_COLORS = [
   ["#10b981", "#059669"],
@@ -141,24 +153,35 @@ const QUICK_REPLIES = {
 function Header({ phone, onLogout }) {
   const [contacts, setContacts] = useState([]);
   const [search, setSearch] = useState("");
+  const [conversationFilter, setConversationFilter] = useState("all");
   const [activeId, setActiveId] = useState(null); // teléfono del contacto activo
   const [messages, setMessages] = useState({}); // { contactPhone: [{from,text,time,id}] }
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
+  const [editing, setEditing] = useState(false); // chat activo está editando
   const [typingUsers, setTypingUsers] = useState({}); // { contactPhone: true/false }
+  const [editingUsers, setEditingUsers] = useState({}); // { contactPhone: true/false } - editando
   const [currentWorkspace, setCurrentWorkspace] = useState("personal");
+  const currentWorkspaceRef = useRef("personal");
+  const [showSavedContacts, setShowSavedContacts] = useState(false);
   const messagesEndRef = useRef(null);
+  const initialScrollTargetRef = useRef(null);
+  const outgoingScrollRef = useRef(null);
+  const incomingScrollRef = useRef(null);
   const inputRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const typingUserTimeoutsRef = useRef({}); // para manejar timeout de cada usuario
   const isTypingRef = useRef(false);
   const onlineUsersRef = useRef([]); // lista actual de usuarios en línea
+  const activeIdRef = useRef(null); // ref para activeId (evita race condition en listeners)
+  const activeGroupIdRef = useRef(null); // ref para activeGroupId (evita race condition en listeners)
 
   // Estados para switcher de workspaces
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
 
   // Estados para menú y modal de nueva conversación
   const [menuOpen, setMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [whatsAppManagerOpen, setWhatsAppManagerOpen] = useState(false);
   const [newPhone, setNewPhone] = useState("");
@@ -180,10 +203,27 @@ function Header({ phone, onLogout }) {
   const [notificationsPanelOpen, setNotificationsPanelOpen] = useState(false);
   const [userLastSeen, setUserLastSeen] = useState({}); // { contactPhone: lastSeenDate }
   const [readMessages, setReadMessages] = useState(new Set()); // IDs de mensajes leídos
+  const [newMessageIds, setNewMessageIds] = useState(new Set()); // Mensajes recién recibidos
+
+  // Estados para scroll infinito (cargar más mensajes)
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const messagesContainerRef = useRef(null);
 
   // Estado para modal de confirmación de eliminar contacto
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteContactTarget, setDeleteContactTarget] = useState(null);
+
+  // Estado para modal de confirmación de salir del grupo
+  const [leaveGroupConfirmOpen, setLeaveGroupConfirmOpen] = useState(false);
+  const [leaveGroupTarget, setLeaveGroupTarget] = useState(null);
+
+  // Estado para toast de errores
+  const [toastMsg, setToastMsg] = useState(null);
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3000);
+  };
 
   // Estados para grabadora de voz
   const [isRecording, setIsRecording] = useState(false);
@@ -196,6 +236,7 @@ function Header({ phone, onLogout }) {
   const [isAudioRecording, setIsAudioRecording] = useState(false);
   const [audioUploadProgress, setAudioUploadProgress] = useState(0);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [socketStatus, setSocketStatus] = useState("connecting"); // "connected" | "connecting" | "disconnected"
   // Estados para controlar reproducción de audio entrante
   const [currentlyPlayingAudio, setCurrentlyPlayingAudio] = useState(null);
   const [currentlyPlayingAudioUrl, setCurrentlyPlayingAudioUrl] =
@@ -203,9 +244,7 @@ function Header({ phone, onLogout }) {
   const [audioCurrentTime, setAudioCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
   const [transcriptions, setTranscriptions] = useState({});
-  const [audioQueue, setAudioQueue] = useState([]);
   const audioRef = useRef(null);
-  const audioQueueRef = useRef([]);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const recordingIntervalRef = useRef(null);
@@ -218,6 +257,12 @@ function Header({ phone, onLogout }) {
 
   // Estado para sidebar móvil
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [theme, setTheme] = useState(() => localStorage.getItem("sw_theme") || "dark");
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("sw_theme", theme);
+  }, [theme]);
 
   // Perfil del usuario
   const [userProfilePic, setUserProfilePic] = useState(null);
@@ -236,22 +281,37 @@ function Header({ phone, onLogout }) {
   const [contextMenu, setContextMenu] = useState(null);
   const contextMenuRef = useRef(null);
 
+  // Estados para grupos
+  const [groups, setGroups] = useState([]);
+  const [activeGroupId, setActiveGroupId] = useState(null);
+  const [groupMessages, setGroupMessages] = useState({}); // { groupId: [{from,text,time,id}] }
+  const [groupInfo, setGroupInfo] = useState(null);
+  const [groupMembers, setGroupMembers] = useState([]);
+  const [myGroupRole, setMyGroupRole] = useState(null);
+  const [myCanAddMembers, setMyCanAddMembers] = useState(false);
+  const [createGroupModalOpen, setCreateGroupModalOpen] = useState(false);
+  const [groupInfoPanelOpen, setGroupInfoPanelOpen] = useState(false);
+  const [addMemberModalOpen, setAddMemberModalOpen] = useState(false);
+  const [groupTypingUsers, setGroupTypingUsers] = useState({});
+  const [groupEditingUsers, setGroupEditingUsers] = useState({});
+  const groupTypingTimeoutsRef = useRef({});
+  const myGroupTypingTimeoutRef = useRef(null);
+  const [groupInput, setGroupInput] = useState("");
+  const groupInputRef = useRef(null);
+  const [groupReaders, setGroupReaders] = useState({}); // { messageId: [{user_phone, name}] }
+  const [showReadersFor, setShowReadersFor] = useState(null); // messageId para mostrar readers
+
+  // ── Estados para menú contextual de mensajes (editar/eliminar/responder) ──
+  const [msgContextMenu, setMsgContextMenu] = useState(null); // { x, y, msg, isGroup }
+  const [editingMsg, setEditingMsg] = useState(null); // { id, text, isGroup }
+  const [replyToMsg, setReplyToMsg] = useState(null); // { id, text, sender, isGroup }
+
   const menuRef = useRef(null);
   const modalCountryDropdownRef = useRef(null);
   const workspaceDropdownRef = useRef(null);
 
   // Cerrar menús al hacer click fuera
   useEffect(() => {
-    // Obtener datos del usuario (incluyendo foto de perfil)
-    instance
-      .get("/me")
-      .then((res) => {
-        if (res.data.success && res.data.user.profile_pic) {
-          setUserProfilePic(res.data.user.profile_pic);
-        }
-      })
-      .catch((err) => console.error("Error al obtener datos del usuario", err));
-
     function handleClickOutside(event) {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
         setMenuOpen(false);
@@ -285,9 +345,21 @@ function Header({ phone, onLogout }) {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        setSettingsOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, []);
+
   // Persistir workspace seleccionado
   useEffect(() => {
     localStorage.setItem("sw_current_workspace", currentWorkspace);
+    currentWorkspaceRef.current = currentWorkspace;
     setQuickRepliesOpen(false);
   }, [currentWorkspace]);
 
@@ -299,37 +371,129 @@ function Header({ phone, onLogout }) {
     }
   }, []);
 
-  // Cargar respuestas rápidas desde la BD
+  // Cargar todos los datos del servidor de forma escalonada (evita 429)
   useEffect(() => {
     if (!phone) return;
-    instance
-      .get("/quick-replies")
-      .then((res) => {
-        if (res.data?.success) setDbReplies(res.data.quickReplies);
-      })
-      .catch((err) =>
-        console.error("Error al cargar respuestas rápidas:", err),
-      );
-  }, [phone]);
+    let cancelled = false;
 
-  const loadNotificationSettings = async () => {
-    if (!phone) return;
-    try {
-      const res = await instance.get("/notification-settings");
-      if (res.data?.success) {
-        setNotificationSettings((prev) => ({
-          ...prev,
-          ...res.data.notificationSettings,
-        }));
+    const loadAllData = async () => {
+      const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+      try {
+        // 1. Perfil de usuario
+        const meRes = await instance.get("/me");
+        if (!cancelled && meRes.data?.success && meRes.data.user.profile_pic) {
+          setUserProfilePic(meRes.data.user.profile_pic);
+        }
+      } catch (err) {
+        console.error("Error al obtener datos del usuario", err);
       }
-    } catch (err) {
-      console.error("Error al cargar la configuración de notificaciones:", err);
-    }
-  };
 
-  useEffect(() => {
-    loadNotificationSettings();
+      await delay(150);
+      if (cancelled) return;
+
+      try {
+        // 2. Contactos
+        const contactsRes = await instance.get("/contacts");
+        if (!cancelled && contactsRes.data?.success) {
+          const list = contactsRes.data.contacts.map((c) => ({
+            id: c.phone,
+            name: c.phone === phone
+              ? `${c.name || c.phone} (Yo)`
+              : (c.name || c.phone),
+            phone: c.phone,
+            avatar: (c.name || "U").substring(0, 2).toUpperCase(),
+            status: "offline",
+            unread: c.unread_count || 0,
+            lastMsg: c.last_message || "",
+            lastMessageAt: c.last_message_time || null,
+            lastMsgFrom: c.last_message_sender === phone ? "me" : "them",
+            lastMsgRead: !!c.last_message_read,
+            lastMsgId: c.last_message_id || null,
+            time: c.last_message_time
+              ? new Date(c.last_message_time).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })
+              : "",
+            workspace: c.workspace || "personal",
+          }));
+          setContacts(list);
+        }
+      } catch (err) {
+        console.error("Error al obtener contactos:", err);
+      }
+
+      await delay(150);
+      if (cancelled) return;
+
+      try {
+        // 3. Respuestas rápidas
+        const repliesRes = await instance.get("/quick-replies");
+        if (!cancelled && repliesRes.data?.success) setDbReplies(repliesRes.data.quickReplies);
+      } catch (err) {
+        console.error("Error al cargar respuestas rápidas:", err);
+      }
+
+      await delay(150);
+      if (cancelled) return;
+
+      try {
+        // 4. Configuración de notificaciones
+        const notifRes = await instance.get("/notification-settings");
+        if (!cancelled && notifRes.data?.success) {
+          setNotificationSettings((prev) => ({
+            ...prev,
+            ...notifRes.data.notificationSettings,
+          }));
+        }
+      } catch (err) {
+        console.error("Error al cargar la configuración de notificaciones:", err);
+      }
+
+      await delay(150);
+      if (cancelled) return;
+
+      try {
+        // 5. Grupos
+        const groupsRes = await instance.get("/groups");
+        if (!cancelled && groupsRes.data?.success) {
+          const groupList = groupsRes.data.groups.map((g) => ({
+            id: `group_${g.id}`,
+            groupId: g.id,
+            name: g.name,
+            avatar: g.name.substring(0, 2).toUpperCase(),
+            isGroup: true,
+            memberCount: g.member_count,
+            unread: 0,
+            lastMsg: g.last_message || "",
+            lastMessageAt: g.last_message_time || null,
+            lastMsgFrom: g.last_message_sender ? (g.last_message_sender === phone ? "me" : "them") : null,
+            time: g.last_message_time
+              ? new Date(g.last_message_time).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })
+              : new Date(g.created_at).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" }),
+            workspace: g.workspace || "personal",
+          }));
+          setGroups(groupList);
+        }
+      } catch (err) {
+        console.error("Error al obtener grupos:", err);
+      }
+    };
+
+    loadAllData();
+
+    return () => { cancelled = true; };
   }, [phone]);
+
+  // Informar al servidor qué conversación está visible para respetar la
+  // preferencia de no duplicar mensajes ausentes por WhatsApp.
+  useEffect(() => {
+    if (!phone || !socket.connected) return;
+
+    if (activeId) {
+      socket.emit("chat_open", { contactPhone: activeId });
+    } else {
+      socket.emit("chat_closed");
+    }
+  }, [phone, activeId]);
 
   // Cleanup de timeouts de typing al desmontar
   useEffect(() => {
@@ -350,59 +514,180 @@ function Header({ phone, onLogout }) {
 
   const currentMsgs = activeId ? (messages[activeId] ?? []) : [];
 
-  // 1. Unirse al room del socket y cargar contactos reales al montar
+  // 1. Unirse al room del socket al montar
   useEffect(() => {
     if (!phone) return;
 
-    console.log(`🔌 Conectando socket e ingresando a sala: ${phone}`);
-    socket.emit("join", phone);
+    const handleConnect = () => {
+      console.log(`🔌 Socket conectado, uniendo a sala: ${phone}`);
+      socket.emit("join", phone);
+      if (activeIdRef.current) {
+        socket.emit("chat_open", { contactPhone: activeIdRef.current });
+      } else {
+        socket.emit("chat_closed");
+      }
+      setSocketStatus("connected");
+    };
 
-    // Cargar contactos iniciales de la API con workspace
-    instance
-      .get("/contacts")
-      .then((res) => {
-        if (res.data && res.data.success) {
-          const list = res.data.contacts.map((c) => ({
-            id: c.phone, // usar phone como id único
-            name: c.name || c.phone,
-            phone: c.phone,
-            avatar: (c.name || "U").substring(0, 2).toUpperCase(),
-            status: onlineUsersRef.current.includes(c.phone)
-              ? "online"
-              : "offline",
-            unread: 0,
-            lastMsg: c.last_message || "",
-            lastMsgFrom: c.last_message_sender === phone ? "me" : "them",
-            lastMsgRead: !!c.last_message_read,
-            lastMsgId: c.last_message_id || null,
-            time: c.last_message_time
-              ? new Date(c.last_message_time).toLocaleTimeString("es-CO", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })
-              : "",
-            workspace: c.workspace || "personal", // campo workspace por defecto
-          }));
-          setContacts(list);
-        }
-      })
-      .catch((err) => console.error("Error al obtener contactos:", err));
+    const handleDisconnect = (reason) => {
+      console.log("🔌 Socket desconectado:", reason);
+      setSocketStatus("disconnected");
+    };
+
+    // Usar .on (no .once) para que funcione en cada reconexión
+    socket.on("connect", handleConnect);
+    socket.on("disconnect", handleDisconnect);
+
+    // Si ya está conectado, unirse directamente
+    if (socket.connected) {
+      handleConnect();
+    } else {
+      setSocketStatus("connecting");
+    }
+
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("disconnect", handleDisconnect);
+    };
   }, [phone]);
+
+  // 1.5. Refrescar grupos cada 10 segundos para mantener sincronización
+  useEffect(() => {
+    if (!phone) return;
+
+    const refreshGroups = () => {
+      instance
+        .get("/groups")
+        .then((res) => {
+          if (res.data && res.data.success) {
+            setGroups((prev) => {
+              const newGroups = res.data.groups.map((g) => {
+                const existing = prev.find((x) => x.groupId === g.id);
+                return {
+                  id: `group_${g.id}`,
+                  groupId: g.id,
+                  name: g.name,
+                  avatar: g.name.substring(0, 2).toUpperCase(),
+                  isGroup: true,
+                  memberCount: g.member_count,
+                  unread: existing?.unread || 0,
+                  lastMsg: g.last_message || existing?.lastMsg || "",
+                  lastMsgFrom: g.last_message_sender
+                    ? (g.last_message_sender === phone ? "me" : "them")
+                    : existing?.lastMsgFrom || null,
+                  time: g.last_message_time
+                    ? new Date(g.last_message_time).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })
+                    : existing?.time || new Date(g.created_at).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" }),
+                  workspace: g.workspace || existing?.workspace || "personal",
+                };
+              });
+              return newGroups;
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    const interval = setInterval(refreshGroups, 30000);
+    return () => clearInterval(interval);
+  }, [phone]);
+
+  // ── Handlers para editar/eliminar/responder mensajes (nivel componente) ──
+  const handleMessageEdited = ({ groupId, messageId, text, editedAt, type }) => {
+    console.log("📝 handleMessageEdited:", { groupId, messageId, text, editedAt, type });
+    if (type === "direct" || !groupId) {
+      setMessages((prev) => {
+        const newMsgs = { ...prev };
+        for (const contactPhone of Object.keys(newMsgs)) {
+          newMsgs[contactPhone] = newMsgs[contactPhone].map((m) =>
+            m.id === messageId ? { ...m, text, editedAt } : m
+          );
+        }
+        return newMsgs;
+      });
+    } else if (groupId) {
+      setGroupMessages((prev) => ({
+        ...prev,
+        [groupId]: (prev[groupId] || []).map((m) =>
+          m.id === messageId ? { ...m, text, editedAt } : m
+        ),
+      }));
+    }
+  };
+
+  const handleMessageDeleted = ({ groupId, messageId, type }) => {
+    if (type === "direct" || !groupId) {
+      setMessages((prev) => {
+        const newMsgs = { ...prev };
+        for (const contactPhone of Object.keys(newMsgs)) {
+          newMsgs[contactPhone] = newMsgs[contactPhone].filter((m) => m.id !== messageId);
+        }
+        return newMsgs;
+      });
+    } else if (groupId) {
+      setGroupMessages((prev) => ({
+        ...prev,
+        [groupId]: (prev[groupId] || []).filter((m) => m.id !== messageId),
+      }));
+    }
+  };
+
+  const handleMessageReplied = ({ groupId, messageId, replyToId, quotedText, quotedSender, type }) => {
+    const updateMsg = (msgs) =>
+      msgs.map((m) => m.id === messageId ? { ...m, replyToId, quotedText, quotedSender } : m);
+    if (type === "direct" || !groupId) {
+      setMessages((prev) => {
+        const newMsgs = { ...prev };
+        for (const contactPhone of Object.keys(newMsgs)) {
+          newMsgs[contactPhone] = updateMsg(newMsgs[contactPhone]);
+        }
+        return newMsgs;
+      });
+    } else if (groupId) {
+      setGroupMessages((prev) => ({
+        ...prev,
+        [groupId]: updateMsg(prev[groupId] || []),
+      }));
+    }
+  };
+
+  const handleMessageError = ({ error }) => {
+    alert(error); // O usa tu toast personalizado
+  };
+
+  const contactsRef = useRef(contacts);
+  const notificationSettingsRef = useRef(notificationSettings);
+  
+  useEffect(() => { contactsRef.current = contacts; }, [contacts]);
+  useEffect(() => { notificationSettingsRef.current = notificationSettings; }, [notificationSettings]);
 
   // 2. Escuchar eventos en tiempo real de Socket.io
   useEffect(() => {
+    let mounted = true;
+
     // Escuchar mensajes entrantes
     const handleReceiveMessage = (msg) => {
+      if (!mounted) return;
       console.log("recibi el mensaje");
 
       const sender = msg.senderPhone;
       const from = sender === phone ? "me" : "them";
+      // Recibir el evento no equivale a que el usuario haya leído el mensaje.
+      // La lectura se confirma únicamente al cargar/abrir la conversación.
+      const isCurrentChat = activeIdRef.current === sender;
+      if (from === "them" && isCurrentChat) {
+        incomingScrollRef.current = {
+          type: "contact",
+          id: sender,
+          messageCount: (messages[sender] ?? []).length,
+        };
+      }
 
       // Reproducir sonido si el mensaje es de otro (no del usuario actual)
       if (from === "them") {
         const senderWorkspace =
-          contacts.find((c) => c.phone === sender)?.workspace ||
-          currentWorkspace;
+          contactsRef.current.find((c) => c.phone === sender)?.workspace ||
+          currentWorkspaceRef.current;
         const fallbackSettings = NOTIFICATION_DEFAULTS[senderWorkspace] || {
           enabled: true,
           days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
@@ -410,7 +695,7 @@ function Header({ phone, onLogout }) {
           endTime: "23:59",
         };
         const settings =
-          notificationSettings[senderWorkspace] || fallbackSettings;
+          notificationSettingsRef.current[senderWorkspace] || fallbackSettings;
         const now = new Date();
         const nowDay = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][
           now.getDay()
@@ -430,7 +715,6 @@ function Header({ phone, onLogout }) {
         if (shouldNotify) {
           if (msg.type === "audio" && msg.audio) {
             setIncomingAudioUrl(msg.audio);
-            addAudioToQueue(msg.audio);
           } else {
             playNotificationSound();
           }
@@ -452,11 +736,27 @@ function Header({ phone, onLogout }) {
               type: msg.type,
               audio: msg.audio,
               images: msg.images,
-              isRead: msg.isRead ?? false,
+              files: msg.files,
+              isRead: msg.isRead ?? isCurrentChat,
             },
           ],
         };
       });
+
+      if (from === "them") {
+        setNewMessageIds((prev) => {
+          const next = new Set(prev);
+          next.add(msg.id);
+          return next;
+        });
+        window.setTimeout(() => {
+          setNewMessageIds((prev) => {
+            const next = new Set(prev);
+            next.delete(msg.id);
+            return next;
+          });
+        }, 3000);
+      }
 
       setContacts((prev) => {
         const exists = prev.some((c) => c.phone === sender);
@@ -475,25 +775,32 @@ function Header({ phone, onLogout }) {
             status: onlineUsersRef.current.includes(sender) ? "online" : "offline",
             unread: 1,
             lastMsg: preview,
+            lastMessageAt: msg.createdAt || Date.now(),
             lastMsgFrom: "them",
             lastMsgRead: false,
             lastMsgId: msg.id,
             time: msg.time,
-            workspace: currentWorkspace,
+            workspace: currentWorkspaceRef.current,
           };
+          if (msg.contactName) newContact.name = msg.contactName;
           
           return [newContact, ...prev];
         }
         
         return prev.map((c) => {
           if (c.phone === sender) {
-            const isCurrent = activeId === sender;
+            const isCurrent = activeIdRef.current === sender;
+            console.log(`📨 handleReceiveMessage: sender=${sender}, activeIdRef=${activeIdRef.current}, isCurrent=${isCurrent}, unread before=${c.unread || 0}`);
             let preview = msg.text;
             if (msg.type === "audio") preview = "🎤 Mensaje de voz";
             else if (msg.type === "image") preview = "🖼️ Foto";
             return {
               ...c,
+              ...(msg.contactName && (!c.name || c.name === c.phone)
+                ? { name: msg.contactName, avatar: msg.contactName.substring(0, 2).toUpperCase() }
+                : {}),
               lastMsg: preview,
+              lastMessageAt: msg.createdAt || Date.now(),
               lastMsgFrom: from,
               lastMsgRead: from === "me" ? !!msg.isRead : false,
               lastMsgId: msg.id,
@@ -504,20 +811,6 @@ function Header({ phone, onLogout }) {
           return c;
         });
       });
-
-      // Si el mensaje llega a un chat abierto, marcarlo como leído de inmediato
-      // para que el remitente vea el doble check azul
-      if (from === "them" && activeId === sender) {
-        socket.emit("mark_as_read", {
-          messageIds: [msg.id],
-          senderPhone: sender,
-        });
-        setReadMessages((prev) => {
-          const updated = new Set(prev);
-          updated.add(msg.id);
-          return updated;
-        });
-      }
     };
 
     // Escuchar confirmación de mensaje enviado
@@ -540,6 +833,7 @@ function Header({ phone, onLogout }) {
               type: msg.type,
               audio: msg.audio,
               images: msg.images,
+              files: msg.files,
               isRead: msg.isRead ?? false,
             },
           ],
@@ -566,12 +860,131 @@ function Header({ phone, onLogout }) {
       );
     };
 
+    const handleWhatsAppMessage = (msg) => {
+      const contactPhone = msg.fromMe ? msg.receiverPhone : msg.senderPhone;
+      const from = msg.fromMe ? "me" : "them";
+      if (!contactPhone || contactPhone === phone) return;
+      const isCurrentChat = activeIdRef.current === contactPhone;
+
+      if (isCurrentChat) {
+        incomingScrollRef.current = {
+          type: "contact",
+          id: contactPhone,
+          messageCount: (messages[contactPhone] ?? []).length,
+        };
+      }
+
+      setMessages((prev) => {
+        const history = prev[contactPhone] ?? [];
+        if (history.some((m) => m.id === msg.id || m.whatsappEventId === msg.eventId)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [contactPhone]: [
+            ...history,
+            {
+              from,
+              text: msg.text,
+              time: new Date(msg.createdAt || Date.now()).toLocaleTimeString("es-CO", {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+              id: msg.id,
+              whatsappEventId: msg.eventId,
+              type: msg.type || "text",
+              // Enviar por WhatsApp no significa que el destinatario haya
+              // leído el mensaje dentro de Swintchear.
+              audio: msg.audio,
+              files: msg.files,
+              isRead: from === "them" && isCurrentChat,
+            },
+          ],
+        };
+      });
+
+      setContacts((prev) => {
+        const existing = prev.find((c) => c.phone === contactPhone);
+        if (!existing) {
+          return [{
+            id: contactPhone,
+            name: msg.contactName || contactPhone,
+            phone: contactPhone,
+            avatar: (msg.contactName || contactPhone).substring(0, 2).toUpperCase(),
+            status: "offline",
+            unread: from === "them" && activeIdRef.current !== contactPhone ? 1 : 0,
+            lastMsg: msg.text || (msg.type === "audio" ? "🎤 Audio" : "📎 Archivo"),
+            lastMessageAt: msg.createdAt || Date.now(),
+            lastMsgFrom: from,
+            lastMsgRead: from === "them" && activeIdRef.current === contactPhone,
+            lastMsgId: msg.id,
+            time: new Date(msg.createdAt || Date.now()).toLocaleTimeString("es-CO", {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+            workspace: currentWorkspaceRef.current,
+          }, ...prev];
+        }
+        return prev.map((contact) => contact.phone === contactPhone ? {
+          ...contact,
+          ...(msg.contactName && (!contact.name || contact.name === contact.phone)
+            ? { name: msg.contactName, avatar: msg.contactName.substring(0, 2).toUpperCase() }
+            : {}),
+          lastMsg: msg.text || (msg.type === "audio" ? "🎤 Audio" : "📎 Archivo"),
+          lastMessageAt: msg.createdAt || Date.now(),
+          lastMsgFrom: from,
+          lastMsgRead: from === "them" && activeIdRef.current === contactPhone,
+          lastMsgId: msg.id,
+          unread: from === "them" && activeIdRef.current !== contactPhone
+            ? (contact.unread || 0) + 1
+            : contact.unread,
+        } : contact);
+      });
+    };
+
+    const handleWhatsAppMessageError = ({ error }) => {
+      setError(`WhatsApp: ${error}`);
+    };
+
+    // Escuchar actualizaciones de estado de mensajes (WhatsApp)
+    const handleMessageStatus = ({ keyId, phone: phoneNum, status, statusLabel }) => {
+      console.log(`📱 Estado del mensaje actualizado: ${phoneNum} → ${statusLabel}`);
+
+      // Actualizar el estado del mensaje en la conversación del contacto
+      setMessages((prev) => {
+        const history = prev[phoneNum] ?? [];
+        const updatedHistory = history.map((msg) => {
+          // Buscar el mensaje por su key de WhatsApp o por coincidencia temporal
+          if (msg.from === "me" && !msg.whatsappStatus) {
+            return { ...msg, whatsappStatus: status, whatsappStatusLabel: statusLabel };
+          }
+          return msg;
+        });
+        return { ...prev, [phoneNum]: updatedHistory };
+      });
+    };
+
     // Escuchar carga de historial
-    const handleHistoryLoaded = ({ receiverPhone, history }) => {
-      setMessages((prev) => ({
-        ...prev,
-        [receiverPhone]: history,
-      }));
+    const handleHistoryLoaded = ({ receiverPhone, history, hasMore, offset = 0 }) => {
+      if (!mounted) return;
+
+      setLoadingMore(false);
+
+      if (offset > 0) {
+        // Carga de más mensajes (scroll infinito) → PREPONEDE
+        setMessages((prev) => ({
+          ...prev,
+          [receiverPhone]: [...history, ...(prev[receiverPhone] || [])],
+        }));
+        setHasMoreMessages(hasMore);
+      } else {
+        // Carga inicial → REEMPLAZA
+        setMessages((prev) => ({
+          ...prev,
+          [receiverPhone]: history,
+        }));
+        setHasMoreMessages(hasMore);
+      }
 
       // Sincronizar la tarjeta del contacto con el último mensaje real
       const last = history[history.length - 1];
@@ -585,6 +998,7 @@ function Header({ phone, onLogout }) {
               ? {
                   ...c,
                   lastMsg: preview,
+                  lastMessageAt: last.createdAt || last.time || Date.now(),
                   lastMsgFrom: last.from,
                   lastMsgRead: last.from === "me" ? !!last.isRead : false,
                   lastMsgId: last.id,
@@ -594,24 +1008,40 @@ function Header({ phone, onLogout }) {
         );
       }
 
-      // Marcar mensajes recibidos como leídos
-      const receivedMessages = history
-        .filter((m) => m.from === "them" && !m.isRead)
-        .map((m) => m.id);
+      // Marcar mensajes recibidos como leídos SOLO cuando el usuario abre el chat
+      if (offset === 0) {
+        const receivedMessages = history
+          .filter((m) => m.from === "them" && !m.isRead)
+          .map((m) => m.id);
 
-      if (receivedMessages.length > 0) {
-        socket.emit("mark_as_read", {
-          messageIds: receivedMessages,
-          senderPhone: activeId,
-        });
+        if (receivedMessages.length > 0) {
+          // 1. Notificar al servidor INMEDIATAMENTE (el otro ve ✓✓)
+          socket.emit("mark_as_read", {
+            messageIds: receivedMessages,
+            senderPhone: receiverPhone,
+          });
 
-        // Actualizar estado local de mensajes leídos
-        setReadMessages((prev) => {
-          const updated = new Set(prev);
-          receivedMessages.forEach((id) => updated.add(id));
-          return updated;
-        });
+          // 2. Retrasar actualización LOCAL 3 seg para que veas el glow
+          setTimeout(() => {
+            if (!mounted) return;
+            setMessages((prev) => {
+              const currentHistory = prev[receiverPhone] ?? [];
+              return {
+                ...prev,
+                [receiverPhone]: currentHistory.map((m) =>
+                  receivedMessages.includes(m.id) ? { ...m, isRead: true } : m
+                ),
+              };
+            });
+            setContacts((prev) =>
+              prev.map((c) =>
+                c.phone === receiverPhone ? { ...c, lastMsgRead: true } : c
+              )
+            );
+          }, 3000);
+        }
       }
+
     };
 
     const handleActiveUsers = ({ online }) => {
@@ -658,6 +1088,7 @@ function Header({ phone, onLogout }) {
     };
 
     const handleMessagesRead = ({ messageIds }) => {
+      if (!mounted) return;
       // Marcar mensajes como leídos en el estado local
       setReadMessages((prev) => {
         const updated = new Set(prev);
@@ -665,7 +1096,8 @@ function Header({ phone, onLogout }) {
         return updated;
       });
 
-      // Actualizar estado de mensajes localmente
+      // El remitente debe ver el doble check aunque tenga abierto este chat.
+      // El retraso visual del receptor se gestiona en handleHistoryLoaded.
       setMessages((prev) => {
         const updated = { ...prev };
         Object.keys(updated).forEach((contact) => {
@@ -695,7 +1127,7 @@ function Header({ phone, onLogout }) {
       }));
 
       // Actualizar indicador en chat actual
-      if (senderPhone === activeId) setTyping(true);
+      if (senderPhone === activeIdRef.current) setTyping(true);
 
       // Limpiar timeout anterior si existe
       if (typingUserTimeoutsRef.current[senderPhone]) {
@@ -724,34 +1156,574 @@ function Header({ phone, onLogout }) {
         [senderPhone]: false,
       }));
 
-      if (senderPhone === activeId) setTyping(false);
+      if (senderPhone === activeIdRef.current) setTyping(false);
     };
 
-    socket.on("receive_message", (msg) => handleReceiveMessage(msg));
-    socket.on("message_sent", (msg) => handleMessageSent(msg));
-    socket.on("history_loaded", (msg) => handleHistoryLoaded(msg));
+    // ── Editando indicador ──────────────────────────────────────────
+    const editingUserTimeoutsRef = {};
+
+    const handleTypingEdit = ({ senderPhone }) => {
+      setEditingUsers((prev) => ({ ...prev, [senderPhone]: true }));
+
+      // Actualizar indicador en chat actual
+      if (senderPhone === activeIdRef.current) setEditing(true);
+
+      if (editingUserTimeoutsRef[senderPhone]) {
+        clearTimeout(editingUserTimeoutsRef[senderPhone]);
+      }
+      editingUserTimeoutsRef[senderPhone] = setTimeout(() => {
+        setEditingUsers((prev) => ({ ...prev, [senderPhone]: false }));
+        if (senderPhone === activeIdRef.current) setEditing(false);
+        delete editingUserTimeoutsRef[senderPhone];
+      }, 3000);
+    };
+
+    const handleStopTypingEdit = ({ senderPhone }) => {
+      if (editingUserTimeoutsRef[senderPhone]) {
+        clearTimeout(editingUserTimeoutsRef[senderPhone]);
+        delete editingUserTimeoutsRef[senderPhone];
+      }
+      setEditingUsers((prev) => ({ ...prev, [senderPhone]: false }));
+      if (senderPhone === activeIdRef.current) setEditing(false);
+    };
+
+    // Handler para respuesta de estado de usuario (sin callback, usa eventos)
+    const handleUserStatusResponse = ({ phone: userPhone, status, lastSeen }) => {
+      setContacts((prev) =>
+        prev.map((contact) => {
+          if (contact.phone !== userPhone) return contact;
+          return { ...contact, status };
+        }),
+      );
+      if (lastSeen) {
+        setUserLastSeen((prev) => ({
+          ...prev,
+          [userPhone]: lastSeen,
+        }));
+      }
+    };
+
+    socket.on("receive_message", handleReceiveMessage);
+    socket.on("message_sent", handleMessageSent);
+    socket.on("whatsapp_message", handleWhatsAppMessage);
+    socket.on("whatsapp_message_error", handleWhatsAppMessageError);
+    socket.on("message_status", handleMessageStatus);
+    socket.on("history_loaded", handleHistoryLoaded);
     socket.on("active_users", handleActiveUsers);
     socket.on("user_status", handleUserStatus);
+    socket.on("user_status_response", handleUserStatusResponse);
     socket.on("typing", handleTyping);
     socket.on("stop_typing", handleStopTyping);
+    socket.on("typing_edit", handleTypingEdit);
+    socket.on("stop_typing_edit", handleStopTypingEdit);
     socket.on("messages_read", handleMessagesRead);
+    socket.on("message_edited", handleMessageEdited);
+    socket.on("message_deleted", handleMessageDeleted);
+    socket.on("message_replied", handleMessageReplied);
+    socket.on("message_error", handleMessageError);
 
     return () => {
-      socket.off("receive_message", (msg) => handleReceiveMessage(msg));
+      mounted = false;
+      socket.off("receive_message", handleReceiveMessage);
       socket.off("message_sent", handleMessageSent);
+      socket.off("whatsapp_message", handleWhatsAppMessage);
+      socket.off("whatsapp_message_error", handleWhatsAppMessageError);
+      socket.off("message_status", handleMessageStatus);
       socket.off("history_loaded", handleHistoryLoaded);
       socket.off("active_users", handleActiveUsers);
       socket.off("user_status", handleUserStatus);
+      socket.off("user_status_response", handleUserStatusResponse);
       socket.off("typing", handleTyping);
       socket.off("stop_typing", handleStopTyping);
+      socket.off("typing_edit", handleTypingEdit);
+      socket.off("stop_typing_edit", handleStopTypingEdit);
       socket.off("messages_read", handleMessagesRead);
+      socket.off("message_edited", handleMessageEdited);
+      socket.off("message_deleted", handleMessageDeleted);
+      socket.off("message_replied", handleMessageReplied);
+      socket.off("message_error", handleMessageError);
     };
-  }, [activeId, phone]);
+  }, [phone]); // ← SIN activeId en dependencias para evitar race condition
 
-  /* Scroll al último mensaje */
+  // 2.5. Escuchar eventos de Socket.io para grupos
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [currentMsgs, typing]);
+    if (!phone) return;
+
+    let mounted = true;
+
+    console.log("🔌 Registrando handlers de grupos...");
+
+    const handleReceiveGroupMessage = (msg) => {
+      if (!mounted) return;
+      console.log("📩 Mensaje de grupo recibido:", msg);
+      const groupId = msg.groupId;
+      const sender = msg.senderPhone;
+      const from = sender === phone ? "me" : sender;
+      const isViewingGroup = activeGroupIdRef.current === groupId;
+      if (from !== "me" && isViewingGroup) {
+        incomingScrollRef.current = {
+          type: "group",
+          id: groupId,
+          messageCount: (groupMessages[groupId] ?? []).length,
+        };
+      }
+
+      // Reproducir sonido si el mensaje es de otro
+      if (from !== "me") {
+        playNotificationSound();
+      }
+
+      setGroupMessages((prev) => {
+        const history = prev[groupId] ?? [];
+        if (history.some((m) => m.id === msg.id)) return prev;
+        return {
+          ...prev,
+          [groupId]: [
+            ...history,
+            {
+              from,
+              text: msg.text,
+              time: msg.time,
+              id: msg.id,
+              type: msg.type,
+              audio: msg.audio,
+              images: msg.images,
+              videos: msg.videos,
+            },
+          ],
+        };
+      });
+
+      // Actualizar último mensaje en la lista de grupos
+      setGroups((prev) =>
+        prev.map((g) => {
+          if (g.groupId !== groupId) return g;
+          const isViewing = activeGroupIdRef.current === groupId;
+          const isFromMe = from === "me";
+          return {
+            ...g,
+            lastMsg: msg.text || (msg.type === "audio" ? "🎤 Audio" : msg.type === "image" ? "🖼️ Imagen" : ""),
+            lastMessageAt: msg.createdAt || Date.now(),
+            lastMsgFrom: from,
+            time: msg.time,
+            unread: isViewing || isFromMe ? 0 : (g.unread || 0) + 1,
+          };
+        })
+      );
+
+      // Si estoy viendo ese grupo y el mensaje es de otro, marcar como leído
+      if (activeGroupIdRef.current === groupId && from !== "me" && msg.id) {
+        socket.emit("mark_group_as_read", { groupId, messageIds: [msg.id] });
+      }
+    };
+
+    const handleGroupMessageSent = (msg) => {
+      const groupId = msg.groupId;
+      setGroupMessages((prev) => {
+        const history = prev[groupId] ?? [];
+        if (history.some((m) => m.id === msg.id)) return prev;
+        return {
+          ...prev,
+          [groupId]: [
+            ...history,
+            {
+              from: "me",
+              text: msg.text,
+              time: msg.time,
+              id: msg.id,
+              type: msg.type,
+              audio: msg.audio,
+              images: msg.images,
+              videos: msg.videos,
+            },
+          ],
+        };
+      });
+    };
+
+    const handleGroupHistoryLoaded = (data) => {
+      if (!mounted) return;
+      const { groupId, history } = data;
+      setGroupMessages((prev) => ({
+        ...prev,
+        [groupId]: history.map((m) => ({
+          ...m,
+          from: m.from === phone ? "me" : m.from,
+        })),
+      }));
+    };
+
+    const handleTypingGroup = ({ groupId, senderPhone }) => {
+      if (senderPhone === phone) return;
+      setGroupTypingUsers((prev) => ({ ...prev, [`${groupId}_${senderPhone}`]: true }));
+
+      // Limpiar timeout anterior
+      if (groupTypingTimeoutsRef.current[`${groupId}_${senderPhone}`]) {
+        clearTimeout(groupTypingTimeoutsRef.current[`${groupId}_${senderPhone}`]);
+      }
+
+      // Auto-limpiar después de 3 segundos
+      groupTypingTimeoutsRef.current[`${groupId}_${senderPhone}`] = setTimeout(() => {
+        setGroupTypingUsers((prev) => {
+          const next = { ...prev };
+          delete next[`${groupId}_${senderPhone}`];
+          return next;
+        });
+      }, 3000);
+    };
+
+    const handleStopTypingGroup = ({ groupId, senderPhone }) => {
+      setGroupTypingUsers((prev) => {
+        const next = { ...prev };
+        delete next[`${groupId}_${senderPhone}`];
+        return next;
+      });
+    };
+
+    // ── Editando indicador en grupo ─────────────────────────────────
+    const groupEditingTimeoutsRef = {};
+
+    const handleTypingEditGroup = ({ groupId, senderPhone }) => {
+      if (senderPhone === phone) return;
+      setGroupEditingUsers((prev) => ({ ...prev, [`${groupId}_${senderPhone}`]: true }));
+
+      if (groupEditingTimeoutsRef[`${groupId}_${senderPhone}`]) {
+        clearTimeout(groupEditingTimeoutsRef[`${groupId}_${senderPhone}`]);
+      }
+
+      groupEditingTimeoutsRef[`${groupId}_${senderPhone}`] = setTimeout(() => {
+        setGroupEditingUsers((prev) => {
+          const next = { ...prev };
+          delete next[`${groupId}_${senderPhone}`];
+          return next;
+        });
+      }, 3000);
+    };
+
+    const handleStopTypingEditGroup = ({ groupId, senderPhone }) => {
+      if (groupEditingTimeoutsRef[`${groupId}_${senderPhone}`]) {
+        clearTimeout(groupEditingTimeoutsRef[`${groupId}_${senderPhone}`]);
+        delete groupEditingTimeoutsRef[`${groupId}_${senderPhone}`];
+      }
+      setGroupEditingUsers((prev) => {
+        const next = { ...prev };
+        delete next[`${groupId}_${senderPhone}`];
+        return next;
+      });
+    };
+
+    const handleGroupMemberAdded = ({ groupId, memberPhone }) => {
+      // Si fui yo el agregado, traer el grupo y agregarlo a la lista
+      if (memberPhone === phone) {
+        instance.get(`/groups/${groupId}`).then((res) => {
+          if (res.data.success) {
+            const g = res.data.group;
+            setGroups((prev) => {
+              if (prev.some((x) => x.groupId === g.id)) return prev;
+              return [
+                {
+                  id: `group_${g.id}`,
+                  groupId: g.id,
+                  name: g.name,
+                  avatar: g.name.substring(0, 2).toUpperCase(),
+                  isGroup: true,
+                  memberCount: res.data.members.length,
+                  unread: 0,
+                  lastMsg: "",
+                  lastMsgFrom: null,
+                  time: new Date(g.created_at).toLocaleTimeString("es-CO", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }),
+                  workspace: g.workspace || "personal",
+                },
+                ...prev,
+              ];
+            });
+          }
+        });
+      }
+      // Si estoy viendo ese grupo, recargar miembros
+      if (activeGroupIdRef.current === groupId) {
+        instance.get(`/groups/${groupId}`).then((res) => {
+          if (res.data.success) {
+            setGroupMembers(res.data.members);
+          }
+        });
+      }
+    };
+
+    const handleGroupMemberRemoved = ({ groupId, memberPhone }) => {
+      if (memberPhone === phone) {
+        // Fui eliminado, quitar grupo de la lista
+        setGroups((prev) => prev.filter((g) => g.groupId !== groupId));
+        if (activeGroupIdRef.current === groupId) {
+          setActiveGroupId(null);
+          activeGroupIdRef.current = null;
+        }
+      } else if (activeGroupIdRef.current === groupId) {
+        // Recargar info del grupo
+        instance.get(`/groups/${groupId}`).then((res) => {
+          if (res.data.success) {
+            setGroupMembers(res.data.members);
+          }
+        });
+      }
+    };
+
+    // Handler para cuando alguien lee mensajes del grupo
+    const handleGroupMessagesRead = ({ groupId, messageIds, readers, readBy }) => {
+      if (readBy === phone) return; // No actualizar si fui yo
+      setGroupReaders((prev) => {
+        const next = { ...prev };
+        for (const msgId of messageIds) {
+          const existing = next[msgId] || [];
+          const reader = readers.find((r) => r.message_id === msgId && r.user_phone === readBy);
+          if (reader && !existing.some((r) => r.user_phone === readBy)) {
+            next[msgId] = [...existing, { user_phone: readBy }];
+          }
+        }
+        return next;
+      });
+    };
+
+    // Handler para cuando un grupo se modifica (alguien entra/sale)
+    const handleGroupUpdated = ({ groupId }) => {
+      instance.get("/groups").then((res) => {
+        if (res.data && res.data.success) {
+          setGroups((prev) => {
+            const newGroups = res.data.groups.map((g) => {
+              const existing = prev.find((x) => x.groupId === g.id);
+              return {
+                id: `group_${g.id}`,
+                groupId: g.id,
+                name: g.name,
+                avatar: g.name.substring(0, 2).toUpperCase(),
+                isGroup: true,
+                memberCount: g.member_count,
+                unread: existing?.unread || 0,
+                lastMsg: existing?.lastMsg || "",
+                lastMsgFrom: existing?.lastMsgFrom || null,
+                time: existing?.time || new Date(g.created_at).toLocaleTimeString("es-CO", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                }),
+                workspace: g.workspace || existing?.workspace || "personal",
+              };
+            });
+            return newGroups;
+          });
+        }
+      });
+      // Si estoy viendo ese grupo, recargar miembros
+      if (activeGroupIdRef.current === groupId) {
+        instance.get(`/groups/${groupId}`).then((res) => {
+          if (res.data.success) {
+            setGroupMembers(res.data.members);
+          }
+        });
+      }
+    };
+
+    socket.on("receive_group_message", handleReceiveGroupMessage);
+    socket.on("group_message_sent", handleGroupMessageSent);
+    socket.on("group_history_loaded", handleGroupHistoryLoaded);
+    socket.on("typing_group", handleTypingGroup);
+    socket.on("stop_typing_group", handleStopTypingGroup);
+    socket.on("typing_edit_group", handleTypingEditGroup);
+    socket.on("stop_typing_edit_group", handleStopTypingEditGroup);
+    socket.on("group_member_added", handleGroupMemberAdded);
+    socket.on("group_member_removed", handleGroupMemberRemoved);
+    socket.on("group_updated", handleGroupUpdated);
+    socket.on("group_messages_read", handleGroupMessagesRead);
+    socket.on("message_edited", handleMessageEdited);
+    socket.on("message_deleted", handleMessageDeleted);
+    socket.on("message_replied", handleMessageReplied);
+    socket.on("message_error", handleMessageError);
+
+    console.log("✅ Handlers de grupos registrados");
+
+    return () => {
+      socket.off("receive_group_message", handleReceiveGroupMessage);
+      socket.off("group_message_sent", handleGroupMessageSent);
+      socket.off("group_history_loaded", handleGroupHistoryLoaded);
+      socket.off("typing_group", handleTypingGroup);
+      socket.off("stop_typing_group", handleStopTypingGroup);
+      socket.off("typing_edit_group", handleTypingEditGroup);
+      socket.off("stop_typing_edit_group", handleStopTypingEditGroup);
+      socket.off("group_member_added", handleGroupMemberAdded);
+      socket.off("group_member_removed", handleGroupMemberRemoved);
+      socket.off("group_updated", handleGroupUpdated);
+      socket.off("group_messages_read", handleGroupMessagesRead);
+      socket.off("message_edited", handleMessageEdited);
+      socket.off("message_deleted", handleMessageDeleted);
+      socket.off("message_replied", handleMessageReplied);
+      socket.off("message_error", handleMessageError);
+      socket.off("group_updated", handleGroupUpdated);
+      socket.off("group_messages_read", handleGroupMessagesRead);
+      mounted = false;
+    };
+  }, [phone, activeGroupId]);
+
+  /* Page Visibility API — detectar pestaña oculta / pantalla apagada */
+  useEffect(() => {
+    if (!phone) return;
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        // Pestaña oculta o pantalla apagada → marcar como ausente
+        socket.emit("user_away");
+        console.log("😴 Pestaña oculta, marcando como ausente...");
+      } else {
+        // Pestaña visible → verificar conexión y volver
+        if (socket.connected) {
+          socket.emit("user_back");
+        } else {
+          // Si se desconectó estando en background, reconectar
+          socket.connect();
+        }
+        console.log("👁️ Pestaña visible, verificando conexión...");
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [phone]);
+
+  /* Heartbeat — verificar conexión cada 30s */
+  useEffect(() => {
+    if (!phone) return;
+
+    const interval = setInterval(() => {
+      if (!socket.connected) {
+        console.log("💔 Socket no conectado, intentando reconectar...");
+        socket.connect();
+      }
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [phone]);
+
+  /* Al abrir un chat, mostrar una sola vez el último mensaje cargado.
+     Los mensajes nuevos no deben cambiar la posición que eligió el usuario. */
+  useEffect(() => {
+    const target = initialScrollTargetRef.current;
+    const messageCount = activeId
+      ? currentMsgs.length
+      : activeGroupId
+        ? (groupMessages[activeGroupId] ?? []).length
+        : 0;
+
+    if (!target || messageCount === 0) return;
+    if (
+      (target.type === "contact" && target.id !== activeId) ||
+      (target.type === "group" && target.id !== activeGroupId)
+    ) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      if (messagesContainerRef.current) {
+        messagesContainerRef.current.scrollTop =
+          messagesContainerRef.current.scrollHeight;
+      }
+      initialScrollTargetRef.current = null;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [activeId, activeGroupId, currentMsgs.length, groupMessages]);
+
+  useEffect(() => {
+    const target = incomingScrollRef.current;
+    const messageCount = target?.type === "group"
+      ? (groupMessages[target.id] ?? []).length
+      : activeId
+        ? currentMsgs.length
+        : 0;
+
+    if (!target || messageCount <= target.messageCount) return;
+    if (
+      (target.type === "contact" && target.id !== activeId) ||
+      (target.type === "group" && target.id !== activeGroupId)
+    ) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      messagesContainerRef.current?.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+      incomingScrollRef.current = null;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [activeId, activeGroupId, currentMsgs.length, groupMessages]);
+
+  useEffect(() => {
+    const isContactTyping = Boolean(activeId && (typing || editing));
+    const isGroupTyping = Boolean(
+      activeGroupId &&
+      (
+        Object.keys(groupTypingUsers).some((key) =>
+          key.startsWith(`${activeGroupId}_`),
+        ) ||
+        Object.keys(groupEditingUsers).some((key) =>
+          key.startsWith(`${activeGroupId}_`),
+        )
+      ),
+    );
+
+    if (!isContactTyping && !isGroupTyping) return;
+
+    const frame = requestAnimationFrame(() => {
+      messagesContainerRef.current?.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [
+    activeId,
+    activeGroupId,
+    typing,
+    editing,
+    groupTypingUsers,
+    groupEditingUsers,
+  ]);
+
+  useEffect(() => {
+    const target = outgoingScrollRef.current;
+    const messageCount = target?.type === "group"
+      ? (groupMessages[target.id] ?? []).length
+      : activeId
+        ? currentMsgs.length
+        : 0;
+
+    if (!target || messageCount <= target.messageCount) return;
+    if (
+      (target.type === "contact" && target.id !== activeId) ||
+      (target.type === "group" && target.id !== activeGroupId)
+    ) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      if (messagesContainerRef.current) {
+        messagesContainerRef.current.scrollTo({
+          top: messagesContainerRef.current.scrollHeight,
+          behavior: "smooth",
+        });
+      }
+      outgoingScrollRef.current = null;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [activeId, activeGroupId, currentMsgs.length, groupMessages]);
 
   useEffect(() => {
     setSavedContact(false);
@@ -765,11 +1737,48 @@ function Header({ phone, onLogout }) {
     };
   }, []);
 
+  /* ── Scroll infinito: cargar más mensajes al hacer scroll arriba ── */
+  const loadMoreMessages = () => {
+    if (!activeId || loadingMore || !hasMoreMessages) return;
+
+    const currentCount = messages[activeId]?.length || 0;
+    setLoadingMore(true);
+
+    socket.emit("load_history", {
+      senderPhone: phone,
+      receiverPhone: activeId,
+      offset: currentCount,
+      limit: 500,
+    });
+  };
+
+  const handleScrollMessages = (e) => {
+    if (e.target.scrollTop === 0 && hasMoreMessages && !loadingMore) {
+      const prevScrollHeight = e.target.scrollHeight;
+      loadMoreMessages();
+      // Mantener posición después de cargar
+      setTimeout(() => {
+        if (messagesContainerRef.current) {
+          const newScrollHeight = messagesContainerRef.current.scrollHeight;
+          messagesContainerRef.current.scrollTop = newScrollHeight - prevScrollHeight;
+        }
+      }, 800);
+    }
+  };
+
   /* Al abrir conversación: emitir load_history */
   const openContact = (contact) => {
     setContactModalOpen(false);
     setActiveId(contact.phone);
+    setActiveGroupId(null);
+    initialScrollTargetRef.current = { type: "contact", id: contact.phone };
+    activeIdRef.current = contact.phone; // actualizar ref inmediatamente
+    activeGroupIdRef.current = null;
+    incomingScrollRef.current = null;
+    console.log(`📂 openContact: phone=${contact.phone}, activeIdRef=${activeIdRef.current}`);
     setSidebarOpen(false);
+    setHasMoreMessages(false);
+    setLoadingMore(false);
     setContacts((prev) =>
       prev.map((c) => (c.phone === contact.phone ? { ...c, unread: 0 } : c)),
     );
@@ -796,23 +1805,303 @@ function Header({ phone, onLogout }) {
       // Obtener el último visto del usuario si está offline
       socket.emit("get_user_status", {
         userPhone: contact.phone,
-        callback: (status) => {
-          if (status.lastSeen) {
-            setUserLastSeen((prev) => ({
-              ...prev,
-              [contact.phone]: status.lastSeen,
-            }));
-          }
-        },
       });
     }
 
     socket.emit("load_history", {
       senderPhone: phone,
       receiverPhone: contact.phone,
+      limit: 500,
     });
 
     setTimeout(() => inputRef.current?.focus(), 50);
+  };
+
+  /* Al abrir conversación de grupo */
+  const openGroup = (group) => {
+    setActiveGroupId(group.groupId);
+    initialScrollTargetRef.current = { type: "group", id: group.groupId };
+    activeGroupIdRef.current = group.groupId;
+    setActiveId(null);
+    activeIdRef.current = null;
+    incomingScrollRef.current = null;
+    setSidebarOpen(false);
+    setGroupInfoPanelOpen(false);
+    setShowReadersFor(null);
+    setHasMoreMessages(false);
+    setLoadingMore(false);
+
+    // Resetear unread
+    setGroups((prev) =>
+      prev.map((g) => (g.groupId === group.groupId ? { ...g, unread: 0 } : g))
+    );
+
+    // Unirse a la sala del grupo
+    socket.emit("join_group", { groupId: group.groupId });
+
+    // Cargar historial del grupo
+    socket.emit("load_group_history", { groupId: group.groupId, limit: 500 });
+
+    // Cargar info del grupo y miembros
+    instance
+      .get(`/groups/${group.groupId}`)
+      .then((res) => {
+        if (res.data.success) {
+          setGroupInfo(res.data.group);
+          setGroupMembers(res.data.members);
+          setMyGroupRole(res.data.myRole);
+          setMyCanAddMembers(res.data.myCanAddMembers);
+        }
+      })
+      .catch((err) => console.error("Error al obtener info del grupo:", err));
+
+    // Después de cargar historial, marcar mensajes como leídos y traer readers
+    setTimeout(() => {
+      const msgs = groupMessages[group.groupId] ?? [];
+      const unreadIds = msgs
+        .filter((m) => m.from !== "me")
+        .map((m) => m.id)
+        .filter(Boolean);
+
+      if (unreadIds.length > 0) {
+        socket.emit("mark_group_as_read", { groupId: group.groupId, messageIds: unreadIds });
+
+        // Traer readers de los mensajes que yo envié
+        const myMsgIds = msgs.filter((m) => m.from === "me").map((m) => m.id).filter(Boolean);
+        if (myMsgIds.length > 0) {
+          fetchGroupReaders(group.groupId, myMsgIds);
+        }
+      }
+    }, 500);
+
+    setTimeout(() => groupInputRef.current?.focus(), 50);
+  };
+
+  /* Traer readers de mensajes de grupo */
+  const fetchGroupReaders = (groupId, messageIds) => {
+    const readersMap = {};
+    let completed = 0;
+
+    messageIds.forEach((msgId) => {
+      instance.get(`/groups/${groupId}/messages/${msgId}/readers`)
+        .then((res) => {
+          if (res.data.success) {
+            readersMap[msgId] = res.data.readers;
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          completed++;
+          if (completed === messageIds.length) {
+            setGroupReaders((prev) => ({ ...prev, ...readersMap }));
+          }
+        });
+    });
+  };
+
+  /* Enviar mensaje a grupo */
+  const sendGroupMessage = () => {
+    if (!groupInput.trim() || !activeGroupId) return;
+
+    // Si estamos editando un mensaje
+    if (editingMsg) {
+      // Actualizar localmente INMEDIATAMENTE
+      const now = new Date();
+      const editedAt = now.toISOString();
+      setGroupMessages((prev) => ({
+        ...prev,
+        [activeGroupId]: (prev[activeGroupId] || []).map((m) =>
+          m.id === editingMsg.id ? { ...m, text: groupInput.trim(), editedAt } : m
+        ),
+      }));
+      // Enviar al backend
+      socket.emit("edit_message", {
+        messageId: editingMsg.id,
+        text: groupInput.trim(),
+        senderPhone: phone,
+        type: "group",
+      });
+      socket.emit("stop_typing_edit_group", { groupId: activeGroupId, senderPhone: phone });
+      setEditingMsg(null);
+      setGroupInput("");
+      return;
+    }
+
+    outgoingScrollRef.current = {
+      type: "group",
+      id: activeGroupId,
+      messageCount: (groupMessages[activeGroupId] ?? []).length,
+    };
+
+    // Si estamos respondiendo a un mensaje
+    if (replyToMsg) {
+      socket.emit("send_group_message", {
+        groupId: activeGroupId,
+        senderPhone: phone,
+        text: groupInput.trim(),
+        type: "text",
+        replyToId: replyToMsg.id,
+      });
+      setReplyToMsg(null);
+    } else {
+      socket.emit("send_group_message", {
+        groupId: activeGroupId,
+        senderPhone: phone,
+        text: groupInput.trim(),
+        type: "text",
+      });
+    }
+
+    setGroupInput("");
+  };
+
+  // ── Editar mensaje ────────────────────────────────────────────────
+  const startEditMessage = (msg, isGroup) => {
+    setEditingMsg({ id: msg.id, text: msg.text, isGroup });
+    setMsgContextMenu(null);
+    // Cargar el texto actual en el input para editarlo
+    if (isGroup) {
+      setGroupInput(msg.text);
+      setTimeout(() => groupInputRef.current?.focus(), 100);
+    } else {
+      setInput(msg.text);
+      setTimeout(() => inputRef.current?.focus(), 100);
+    }
+  };
+
+  // ── Eliminar mensaje ──────────────────────────────────────────────
+  const deleteMessage = (msg, isGroup) => {
+    if (!window.confirm("¿Eliminar este mensaje para todos?")) return;
+    socket.emit("delete_message", {
+      messageId: msg.id,
+      senderPhone: phone,
+      type: isGroup ? "group" : "direct",
+    });
+    setMsgContextMenu(null);
+  };
+
+  // ── Responder mensaje ─────────────────────────────────────────────
+  const startReply = (msg, isGroup) => {
+    const sender = isGroup
+      ? (groupMembers.find((m) => m.user_phone === msg.from)?.name || msg.from)
+      : (msg.from === "me" ? "Tú" : activeId);
+    setReplyToMsg({ id: msg.id, text: msg.text, sender, isGroup });
+    setMsgContextMenu(null);
+  };
+
+  const cancelReply = () => {
+    setReplyToMsg(null);
+  };
+
+  /* Enviar imagen a grupo */
+  const sendGroupImage = async (files) => {
+    if (!activeGroupId || files.length === 0) return;
+
+    for (const file of files) {
+      const formData = new FormData();
+      formData.append("images", file);
+
+      try {
+        const res = await instance.post("/upload/images", formData);
+        if (res.data?.success) {
+          socket.emit("send_group_message", {
+            groupId: activeGroupId,
+            senderPhone: phone,
+            text: "",
+            type: "image",
+            images: res.data.urls,
+          });
+        }
+      } catch (err) {
+        console.error("Error al subir imagen:", err);
+      }
+    }
+  };
+
+  /* Enviar audio a grupo */
+  const sendGroupAudio = async (audioBlob) => {
+    if (!activeGroupId || !audioBlob) return;
+
+    const formData = new FormData();
+    formData.append("audio", audioBlob, "audio.webm");
+
+    try {
+      const res = await instance.post("/upload/audio", formData);
+      if (res.data?.success) {
+        socket.emit("send_group_message", {
+          groupId: activeGroupId,
+          senderPhone: phone,
+          text: "",
+          type: "audio",
+          audio: res.data.url,
+        });
+      }
+    } catch (err) {
+      console.error("Error al subir audio:", err);
+    }
+  };
+
+  /* Salir de un grupo */
+  const leaveGroup = async (groupId) => {
+    try {
+      await instance.post(`/groups/${groupId}/leave`);
+      setGroups((prev) => prev.filter((g) => g.groupId !== groupId));
+      if (activeGroupId === groupId) {
+        setActiveGroupId(null);
+        activeGroupIdRef.current = null;
+        setGroupInfoPanelOpen(false);
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message || "Error al salir del grupo.";
+      showToast(msg);
+    }
+  };
+
+  /* Eliminar grupo */
+  const deleteGroup = async (groupId) => {
+    try {
+      await instance.delete(`/groups/${groupId}`);
+      setGroups((prev) => prev.filter((g) => g.groupId !== groupId));
+      if (activeGroupId === groupId) {
+        setActiveGroupId(null);
+        activeGroupIdRef.current = null;
+        setGroupInfoPanelOpen(false);
+      }
+    } catch (err) {
+      console.error("Error al eliminar grupo:", err);
+    }
+  };
+
+  /* Eliminar miembro del grupo */
+  const removeGroupMember = async (groupId, memberPhone) => {
+    try {
+      await instance.delete(`/groups/${groupId}/members/${encodeURIComponent(memberPhone)}`);
+      // Notificar por socket
+      socket.emit("group_member_removed", { groupId, memberPhone });
+      // Recargar miembros
+      const res = await instance.get(`/groups/${groupId}`);
+      if (res.data.success) {
+        setGroupMembers(res.data.members);
+      }
+    } catch (err) {
+      console.error("Error al eliminar miembro:", err);
+    }
+  };
+
+  /* Cambiar permisos de miembro */
+  const toggleMemberPermission = async (groupId, memberPhone, canAdd) => {
+    try {
+      await instance.put(`/groups/${groupId}/members/${encodeURIComponent(memberPhone)}/permissions`, {
+        can_add_members: canAdd,
+      });
+      // Recargar miembros
+      const res = await instance.get(`/groups/${groupId}`);
+      if (res.data.success) {
+        setGroupMembers(res.data.members);
+      }
+    } catch (err) {
+      console.error("Error al cambiar permisos:", err);
+    }
   };
 
   /* Enviar mensaje real a través de Socket */
@@ -858,13 +2147,52 @@ function Header({ phone, onLogout }) {
 
     if (!text || !activeId) return;
 
+    // Si estamos editando un mensaje
+    if (editingMsg) {
+      // Actualizar localmente INMEDIATAMENTE
+      const now = new Date();
+      const editedAt = now.toISOString();
+      setMessages((prev) => {
+        const newMsgs = { ...prev };
+        for (const contactPhone of Object.keys(newMsgs)) {
+          newMsgs[contactPhone] = newMsgs[contactPhone].map((m) =>
+            m.id === editingMsg.id ? { ...m, text, editedAt } : m
+          );
+        }
+        return newMsgs;
+      });
+      // Enviar al backend
+      socket.emit("edit_message", {
+        messageId: editingMsg.id,
+        text,
+        senderPhone: phone,
+        type: "direct",
+      });
+      socket.emit("stop_typing_edit", { senderPhone: phone, receiverPhone: activeIdRef.current });
+      setEditingMsg(null);
+      setInput("");
+      return;
+    }
+
+    outgoingScrollRef.current = {
+      type: "contact",
+      id: activeId,
+      messageCount: currentMsgs.length,
+    };
+
     ensureContactSaved(activeId);
 
+    const clientMessageId = globalThis.crypto?.randomUUID?.()
+      || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     socket.emit("send_message", {
       senderPhone: phone,
       receiverPhone: activeId,
       text,
+      clientMessageId,
+      replyToId: replyToMsg?.id || undefined,
     });
+
+    if (replyToMsg) setReplyToMsg(null);
 
     if (isTypingRef.current) {
       isTypingRef.current = false;
@@ -883,20 +2211,28 @@ function Header({ phone, onLogout }) {
       e.preventDefault();
       sendMessage();
     }
+    if (e.key === "Escape" && editingMsg) {
+      socket.emit("stop_typing_edit", { senderPhone: phone, receiverPhone: activeIdRef.current });
+      setEditingMsg(null);
+      setInput("");
+    }
   };
 
   const notifyTyping = () => {
-    if (!activeId) return;
+    if (!activeIdRef.current) return;
+    const isEditing = !!editingMsg;
+    const eventName = isEditing ? "typing_edit" : "typing";
+    const stopEventName = isEditing ? "stop_typing_edit" : "stop_typing";
     if (!isTypingRef.current) {
       isTypingRef.current = true;
-      socket.emit("typing", { senderPhone: phone, receiverPhone: activeId });
+      socket.emit(eventName, { senderPhone: phone, receiverPhone: activeIdRef.current });
     }
     clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
       isTypingRef.current = false;
-      socket.emit("stop_typing", {
+      socket.emit(stopEventName, {
         senderPhone: phone,
-        receiverPhone: activeId,
+        receiverPhone: activeIdRef.current,
       });
     }, 2000);
   };
@@ -912,9 +2248,16 @@ function Header({ phone, onLogout }) {
           autoGainControl: true,
         },
       });
-      const mediaRecorder = new MediaRecorder(stream, {
-        mimeType: "audio/webm",
-      });
+      const mimeType = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/ogg;codecs=opus",
+        "audio/ogg",
+      ].find((candidate) => MediaRecorder.isTypeSupported(candidate));
+      const mediaRecorder = new MediaRecorder(
+        stream,
+        mimeType ? { mimeType } : undefined,
+      );
       mediaRecorderRef.current = mediaRecorder;
       audioChunksRef.current = [];
 
@@ -923,7 +2266,9 @@ function Header({ phone, onLogout }) {
       };
 
       mediaRecorder.onstop = () => {
-        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        const blob = new Blob(audioChunksRef.current, {
+          type: mediaRecorder.mimeType || mimeType || "audio/webm",
+        });
         const url = URL.createObjectURL(blob);
         setAudioURL(url);
         stream.getTracks().forEach((t) => t.stop());
@@ -987,6 +2332,8 @@ function Header({ phone, onLogout }) {
             text: "",
             type: "audio",
             audio: base64,
+            clientMessageId: globalThis.crypto?.randomUUID?.()
+              || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
           });
           URL.revokeObjectURL(audioURL);
           setAudioURL(null);
@@ -1065,10 +2412,57 @@ function Header({ phone, onLogout }) {
         text: "",
         type: "image",
         images: [img],
+        clientMessageId: globalThis.crypto?.randomUUID?.()
+          || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       });
     });
 
     setImagePreviews([]);
+  };
+
+  // ── Enviar archivos ───────────────────────────────────────────────
+  const handleFileSelect = (e) => {
+    const selectedFiles = Array.from(e.target.files || []);
+    if (selectedFiles.length === 0) return;
+
+    selectedFiles.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const base64 = reader.result;
+        const isGroup = !!activeGroupId;
+
+        if (isGroup) {
+          socket.emit("send_group_message", {
+            groupId: activeGroupId,
+            senderPhone: phone,
+            text: file.name,
+            type: "file",
+            files: [{ name: file.name, base64, size: file.size, mimeType: file.type }],
+          });
+        } else if (activeId) {
+          ensureContactSaved(activeId);
+          socket.emit("send_message", {
+            senderPhone: phone,
+            receiverPhone: activeId,
+            text: file.name,
+            type: "file",
+            files: [{ name: file.name, base64, size: file.size, mimeType: file.type }],
+            clientMessageId: globalThis.crypto?.randomUUID?.()
+              || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          });
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    e.target.value = "";
+  };
+
+  const formatFileSize = (bytes) => {
+    if (!bytes) return "";
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
   };
 
   /* Cerrar sesión — elimina el token */
@@ -1128,13 +2522,13 @@ function Header({ phone, onLogout }) {
     setContactModalOpen(true);
   };
 
-  const handleContextMenu = (e, contact) => {
+  const handleContextMenu = (e, item) => {
     e.preventDefault();
     setContextMenu({
       x: e.pageX,
       y: e.pageY,
-      type: "contact",
-      contact,
+      type: item.isGroup ? "group" : "contact",
+      contact: item,
     });
   };
 
@@ -1148,11 +2542,28 @@ function Header({ phone, onLogout }) {
     });
   };
 
+  useEffect(() => {
+    if (!contextMenu) return;
+    const handleClick = (e) => {
+      if (!e.target.closest(".sw-context-menu")) {
+        setContextMenu(null);
+      }
+    };
+    document.addEventListener("click", handleClick);
+    return () => document.removeEventListener("click", handleClick);
+  }, [contextMenu]);
+
   const moveContactToWorkspace = (contact, newWorkspaceId) => {
+    if (contact.workspace === newWorkspaceId) {
+      setContextMenu(null);
+      return;
+    }
     instance
       .post("/contacts", {
         phone: contact.phone,
-        name: contact.name,
+        name: contact.phone === phone
+          ? `${contact.name || contact.phone} (Yo)`
+          : contact.name,
         workspace: newWorkspaceId,
       })
       .then((res) => {
@@ -1170,11 +2581,49 @@ function Header({ phone, onLogout }) {
       .finally(() => setContextMenu(null));
   };
 
+  const moveGroupToWorkspace = (group, newWorkspaceId) => {
+    if (group.workspace === newWorkspaceId) {
+      setContextMenu(null);
+      return;
+    }
+    instance
+      .put(`/groups/${group.groupId}`, {
+        workspace: newWorkspaceId,
+      })
+      .then((res) => {
+        if (res.data && res.data.success) {
+          setGroups((prev) =>
+            prev.map((g) =>
+              g.groupId === group.groupId
+                ? { ...g, workspace: newWorkspaceId }
+                : g,
+            ),
+          );
+        }
+      })
+      .catch((err) => console.error("Error al mover grupo:", err))
+      .finally(() => setContextMenu(null));
+  };
+
   const deleteContact = (contact) => {
     if (!contact || !contact.phone) return;
     setContextMenu(null);
     setDeleteContactTarget(contact);
     setDeleteConfirmOpen(true);
+  };
+
+  const handleLeaveGroup = (group) => {
+    if (!group || !group.groupId) return;
+    setContextMenu(null);
+    setLeaveGroupTarget(group);
+    setLeaveGroupConfirmOpen(true);
+  };
+
+  const confirmLeaveGroup = () => {
+    if (!leaveGroupTarget) return;
+    setLeaveGroupConfirmOpen(false);
+    leaveGroup(leaveGroupTarget.groupId);
+    setLeaveGroupTarget(null);
   };
 
   const confirmDeleteContact = () => {
@@ -1188,6 +2637,7 @@ function Header({ phone, onLogout }) {
           
           if (activeId === deleteContactTarget.phone) {
             setActiveId(null);
+            activeIdRef.current = null;
             setSidebarOpen(true);
           }
         }
@@ -1222,7 +2672,9 @@ function Header({ phone, onLogout }) {
             setContacts((prev) => [
               {
                 id: contact.phone,
-                name: contact.name,
+                name: contact.phone === phone
+                  ? `${contact.name || contact.phone} (Yo)`
+                  : contact.name,
                 phone: contact.phone,
                 avatar: contact.avatar,
                 status: onlineUsersRef.current.includes(contact.phone)
@@ -1251,9 +2703,11 @@ function Header({ phone, onLogout }) {
 
           // Abrir conversación
           setActiveId(contact.phone);
+          activeIdRef.current = contact.phone;
           socket.emit("load_history", {
             senderPhone: phone,
             receiverPhone: contact.phone,
+            limit: 500,
           });
 
           // Resetear estados y cerrar modal
@@ -1272,10 +2726,15 @@ function Header({ phone, onLogout }) {
       });
   };
 
-  // Contactos filtrados por workspace actual
-  const workspaceFiltered = contacts.filter(
-    (c) => c.workspace === currentWorkspace || c.workspace === "global",
-  );
+  // Contactos filtrados por workspace actual + grupos
+  const workspaceFiltered = [
+    ...contacts.filter((c) => c.workspace === currentWorkspace || c.workspace === "global"),
+    ...groups.filter((g) => g.workspace === currentWorkspace || g.workspace === "global"),
+  ].sort((a, b) => {
+    const aTime = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+    const bTime = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+    return bTime - aTime;
+  });
 
   const saveNotificationSettings = async (workspace, settings) => {
     if (savingNotificationSettings) return;
@@ -1337,8 +2796,9 @@ function Header({ phone, onLogout }) {
 
   const filtered = workspaceFiltered.filter(
     (c) =>
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.phone.includes(search),
+      (conversationFilter === "all" || c.unread > 0) &&
+      (c.name.toLowerCase().includes(search.toLowerCase()) ||
+        (c.phone && c.phone.includes(search))),
   );
   const totalUnread = workspaceFiltered.reduce((s, c) => s + c.unread, 0);
   const contactButtonLabel =
@@ -1348,11 +2808,35 @@ function Header({ phone, onLogout }) {
       ? "Editar"
       : "Agregar";
 
+  const typingIndicator = (label = "escribiendo") => (
+    <span className="sw-typing-indicator" aria-label={label}>
+      <span className="sw-typing-label">{label}</span>
+      <span className="sw-typing-dots" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+    </span>
+  );
+
   const formatRecordingTime = (secs) => {
     const m = String(Math.floor(secs / 60)).padStart(2, "0");
     const s = String(secs % 60).padStart(2, "0");
     return `${m}:${s}`;
   };
+
+  // Contactos y grupos guardados agrupados por workspace
+  const savedContactsByWorkspace = WORKSPACES.map((ws) => ({
+    ...ws,
+    items: [
+      ...contacts.filter((c) => c.workspace === ws.id),
+      ...groups.filter((g) => g.workspace === ws.id),
+    ].filter(
+      (c) =>
+        c.name.toLowerCase().includes(search.toLowerCase()) ||
+        (c.phone && c.phone.includes(search)),
+    ),
+  })).filter((ws) => ws.items.length > 0);
 
   // Formatear tiempo de última conexión
   const formatLastSeen = (lastSeenDate) => {
@@ -1397,6 +2881,25 @@ function Header({ phone, onLogout }) {
       }
     }
   }, [currentlyPlayingAudioUrl]);
+
+  // Stop playback when this view is unmounted or the browser reloads.
+  useEffect(() => {
+    const stopPlayback = () => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    };
+
+    window.addEventListener("beforeunload", stopPlayback);
+    window.addEventListener("pagehide", stopPlayback);
+    return () => {
+      window.removeEventListener("beforeunload", stopPlayback);
+      window.removeEventListener("pagehide", stopPlayback);
+      stopPlayback();
+    };
+  }, []);
 
   useEffect(() => {
     if (error) {
@@ -1450,53 +2953,40 @@ function Header({ phone, onLogout }) {
 
     setTranscriptions((prev) => ({
       ...prev,
-      [msgId]: { loading: true, text: null },
+      [msgId]: { loading: true, text: null, error: null },
     }));
 
     try {
-      const apiBaseUrl = "https://swintchear-back.onrender.com/api";
-      const response = await fetch(`${apiBaseUrl}/transcribe`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audioUrl }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setTranscriptions((prev) => ({
-            ...prev,
-            [msgId]: {
-              loading: false,
-              text: data.transcription,
-              rawText: data.rawText,
-              words: data.words,
-            },
-          }));
-          return;
-        }
-      }
-      throw new Error("No se pudo obtener respuesta del backend");
-    } catch (err) {
-      console.warn(
-        "Conexión al backend fallida, procesando transcripción local:",
-        err,
+      // Use the shared axios client so its interceptor sends the authenticated JWT.
+      const { data } = await instance.post(
+        "/transcribe",
+        { audioUrl },
+        { timeout: 300000 },
       );
-      const sampleTranscriptions = [
-        "Hola, te confirmo que recibí el mensaje. Quedamos atentos a cualquier novedad.",
-        "Perfecto, ya revisé la información y todo se encuentra en orden.",
-        "Hola, ¿cómo estás? Te escribo para consultar sobre el estado de la solicitud.",
-        "Muchas gracias por la atención, me contacto contigo en un momento.",
-        "Entendido, ya coordinamos los detalles para la entrega.",
-      ];
 
-      const key = typeof msgId === "number" ? msgId : String(msgId).length;
-      const phraseIndex = Math.abs(key) % sampleTranscriptions.length;
-      const transcribedText = sampleTranscriptions[phraseIndex];
+      if (!data?.success || !data.transcription) {
+        throw new Error(data?.error || "El backend no devolvió una transcripción válida");
+      }
 
       setTranscriptions((prev) => ({
         ...prev,
-        [msgId]: { loading: false, text: transcribedText },
+        [msgId]: {
+          loading: false,
+          text: data.transcription,
+          rawText: data.rawText,
+          words: data.words,
+          error: null,
+        },
+      }));
+    } catch (err) {
+      const errorMessage =
+        err.response?.data?.error ||
+        err.message ||
+        "No se pudo transcribir el audio.";
+      console.error("Error transcribiendo audio:", err);
+      setTranscriptions((prev) => ({
+        ...prev,
+        [msgId]: { loading: false, text: null, error: errorMessage },
       }));
     }
   };
@@ -1543,18 +3033,9 @@ function Header({ phone, onLogout }) {
     } else {
       if (audioRef.current) {
         audioRef.current.pause();
+        audioRef.current.currentTime = 0;
       }
       setCurrentlyPlayingAudioUrl(audioUrl);
-    }
-  };
-
-  const addAudioToQueue = (audioUrl) => {
-    if (!audioUrl) return;
-
-    if (!currentlyPlayingAudioUrl && !isPlaying) {
-      setCurrentlyPlayingAudioUrl(audioUrl);
-    } else {
-      audioQueueRef.current.push(audioUrl);
     }
   };
 
@@ -1583,14 +3064,47 @@ function Header({ phone, onLogout }) {
             </div>
           </div>
           <div className="sw-header-actions">
-            {totalUnread > 0 && (
-              <span className="sw-global-badge">{totalUnread}</span>
-            )}
-            <div className="sw-menu-container" ref={menuRef}>
+            <button
+              className="sw-compose-btn"
+              type="button"
+              onClick={() => setModalOpen(true)}
+              title="Iniciar una conversación"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+              <span>Nuevo</span>
+            </button>
+            <button
+              className="sw-icon-btn sw-theme-toggle"
+              type="button"
+              title={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}
+              aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}
+              onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+            >
+              {theme === "dark" ? (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
+            <div
+              className="sw-menu-container"
+              ref={menuRef}
+              onMouseEnter={() => setMenuOpen(true)}
+            >
               <button
                 className="sw-icon-btn"
                 title="Menú"
-                onClick={() => setMenuOpen(!menuOpen)}
+                type="button"
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -1626,6 +3140,41 @@ function Header({ phone, onLogout }) {
                       <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
                     </svg>
                     <span>Enviar mensaje</span>
+                  </button>
+                  <button
+                    className="sw-dropdown-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setCreateGroupModalOpen(true);
+                    }}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                      <circle cx="9" cy="7" r="4" />
+                      <line x1="19" y1="8" x2="19" y2="14" />
+                      <line x1="22" y1="11" x2="16" y2="11" />
+                    </svg>
+                    <span>Crear grupo</span>
+                  </button>
+                  <button
+                    className="sw-dropdown-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setSettingsOpen(true);
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 1.7-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-2.4v-.2a1.7 1.7 0 0 0-1.03-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-1.7-1.7.06-.06A1.7 1.7 0 0 0 8.46 15a1.7 1.7 0 0 0-1.56-1.03H6v-2.4h.9A1.7 1.7 0 0 0 8.46 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06 1.7-1.7.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 12.73 5.2V5h2.4v.2a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 1.7 1.7-.06.06A1.7 1.7 0 0 0 19.4 10a1.7 1.7 0 0 0 1.56 1.03h.9v2.4h-.9A1.7 1.7 0 0 0 19.4 15Z" />
+                    </svg>
+                    <span>Configuración</span>
                   </button>
                 </div>
               )}
@@ -1695,14 +3244,30 @@ function Header({ phone, onLogout }) {
           )}
         </div>
 
-        {/* Perfil del usuario ────────────────────────────────────────────── */}
-        <div
-          className="sw-user-card"
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setContextMenu({ type: "user", x: e.clientX, y: e.clientY });
-          }}
-        >
+        <input
+          type="file"
+          accept="image/*"
+          ref={profilePicInputRef}
+          onChange={handleProfilePicChange}
+          style={{ display: "none" }}
+        />
+        {settingsOpen && (
+          <div className="sw-settings-panel" role="dialog" aria-label="Configuración de la aplicación">
+            <div className="sw-settings-header">
+              <div>
+                <span className="sw-settings-eyebrow">Cuenta y app</span>
+                <h2>Configuración</h2>
+              </div>
+              <button
+                type="button"
+                className="sw-settings-close"
+                onClick={() => setSettingsOpen(false)}
+                aria-label="Cerrar configuración"
+              >
+                ×
+              </button>
+            </div>
+            <div className="sw-settings-profile">
           <div
             className="sw-user-avatar"
             onClick={() => profilePicInputRef.current?.click()}
@@ -1731,22 +3296,31 @@ function Header({ phone, onLogout }) {
             )}
             <span className="sw-status-dot online" />
           </div>
-          <input
-            type="file"
-            accept="image/*"
-            ref={profilePicInputRef}
-            onChange={handleProfilePicChange}
-            style={{ display: "none" }}
-          />
           <div className="sw-user-info">
             <span className="sw-user-phone">{phone}</span>
-            <span className="sw-user-status">● En línea</span>
+            <span className={`sw-user-status ${socketStatus}`}>
+              {socketStatus === "connected"
+                ? "● En línea"
+                : socketStatus === "connecting"
+                  ? "○ Conectando..."
+                  : "○ Sin conexión"}
+            </span>
           </div>
-          {/* ← Cerrar sesión: borra localStorage.sw_token */}
+            </div>
+            <div className="sw-settings-actions">
+              <button type="button" className="sw-settings-action" onClick={() => { setSettingsOpen(false); setWhatsAppManagerOpen(true); }}>
+                <span className="sw-settings-action-icon">◉</span>
+                <span><strong>WhatsApp</strong><small>Gestionar conexión</small></span>
+              </button>
+              <button type="button" className="sw-settings-action" onClick={() => { setSettingsOpen(false); setNotificationsPanelOpen(true); }}>
+                <span className="sw-settings-action-icon">⌁</span>
+                <span><strong>Notificaciones</strong><small>Horarios y alertas</small></span>
+              </button>
+            </div>
           <button
-            className="sw-logout-btn"
+            className="sw-settings-logout"
             onClick={handleLogout}
-            title="Cerrar sesión"
+            type="button"
           >
             <svg
               viewBox="0 0 24 24"
@@ -1760,8 +3334,10 @@ function Header({ phone, onLogout }) {
               <polyline points="16 17 21 12 16 7" />
               <line x1="21" y1="12" x2="9" y2="12" />
             </svg>
+            <span>Cerrar sesión</span>
           </button>
-        </div>
+          </div>
+        )}
 
         {/* Buscador */}
         <div className="sw-search-wrapper">
@@ -1780,71 +3356,167 @@ function Header({ phone, onLogout }) {
           <input
             type="text"
             className="sw-search"
-            placeholder="Buscar contacto..."
+            placeholder="Buscar conversaciones..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onInput={(e) => setSearch(e.target.value)}
           />
+          {search && (
+            <button
+              className="sw-search-clear"
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Limpiar búsqueda"
+            >
+              ×
+            </button>
+          )}
         </div>
 
-        <div className="sw-contacts-label">
-          <span>Conversaciones</span>
-          <span className="sw-count">{filtered.length}</span>
+        <div className="sw-conversation-toolbar">
+          <div className="sw-contacts-label">
+            <span>{showSavedContacts ? "Contactos guardados" : "Conversaciones"}</span>
+            <span className="sw-count">{showSavedContacts ? savedContactsByWorkspace.reduce((s, ws) => s + ws.items.length, 0) : filtered.length}</span>
+          </div>
+          {!showSavedContacts && (
+            <div className="sw-filter-tabs" role="tablist" aria-label="Filtrar conversaciones">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={conversationFilter === "all"}
+                className={conversationFilter === "all" ? "active" : ""}
+                onClick={() => setConversationFilter("all")}
+              >
+                Todas
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={conversationFilter === "unread"}
+                className={conversationFilter === "unread" ? "active" : ""}
+                onClick={() => setConversationFilter("unread")}
+              >
+                No leídas
+                {totalUnread > 0 && <span>{totalUnread > 99 ? "99+" : totalUnread}</span>}
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Lista */}
+        {/* Lista de conversaciones */}
+        {!showSavedContacts && (
         <ul className="sw-contact-list">
-          {filtered.map((contact, i) => {
+          {filtered.map((item, i) => {
             const [from, to] = AVATAR_COLORS[i % AVATAR_COLORS.length];
+            const isGroup = item.isGroup;
+            const isActive = isGroup ? activeGroupId === item.groupId : activeId === item.id;
+
             return (
               <li
-                key={contact.id}
-                className={`sw-contact-item ${activeId === contact.id ? "active" : ""}`}
-                onClick={() => openContact(contact)}
-                onContextMenu={(e) => handleContextMenu(e, contact)}
+                key={item.id}
+                className={`sw-contact-item ${isActive ? "active" : ""} ${item.unread > 0 ? "unread" : ""}`}
+                onClick={() => isGroup ? openGroup(item) : openContact(item)}
+                onContextMenu={(e) => handleContextMenu(e, item)}
+                role="button"
+                tabIndex={0}
+                aria-current={isActive ? "page" : undefined}
+                aria-label={`Abrir conversación con ${item.name}`}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    isGroup ? openGroup(item) : openContact(item);
+                  }
+                }}
               >
-                <div
-                  className="sw-avatar"
-                  style={{
-                    background: `linear-gradient(135deg, ${from}, ${to})`,
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openContact(contact);
-                    setTimeout(() => openContactModal(), 10);
-                  }}
-                >
-                  {contact.avatar}
-                  <span className={`sw-status-dot ${contact.status}`} />
-                </div>
+                {isGroup ? (
+                  <div className="sw-group-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+                      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                      <circle cx="9" cy="7" r="4" />
+                      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                    </svg>
+                  </div>
+                ) : (
+                  <div
+                    className="sw-avatar"
+                    style={{
+                      background: `linear-gradient(135deg, ${from}, ${to})`,
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openContact(item);
+                      setTimeout(() => openContactModal(), 10);
+                    }}
+                  >
+                    {item.avatar}
+                    <span className={`sw-status-dot ${item.status}`} />
+                  </div>
+                )}
                 <div className="sw-contact-body">
                   <div className="sw-contact-top">
-                    <span className="sw-contact-name">{contact.name}</span>
+                    <span className="sw-contact-name">{item.name}</span>
                     <span className="sw-contact-time">
-                      {typingUsers[contact.phone] ? "ahora" : contact.time}
+                      {isGroup
+                        ? item.time
+                        : typingUsers[item.phone] ? "ahora" : item.time}
                     </span>
                   </div>
                   <div className="sw-contact-bottom">
                     <span
-                      className={`sw-contact-preview ${typingUsers[contact.phone] ? "typing" : ""}`}
+                      className={`sw-contact-preview ${(isGroup && (Object.keys(groupTypingUsers).some((k) => k.startsWith(`${item.groupId}_`)) || Object.keys(groupEditingUsers).some((k) => k.startsWith(`${item.groupId}_`)))) ? "typing" : ""} ${!isGroup && (typingUsers[item.phone] || editingUsers[item.phone]) ? "typing" : ""}`}
                     >
-                      {typingUsers[contact.phone]
-                        ? `✏️ escribiendo...`
-                        : contact.lastMsgFrom === "me" && (
-                            <span
-                              className={`sw-contact-read-check ${contact.lastMsgRead ? "read" : ""}`}
-                            >
-                              {contact.lastMsgRead ? "✓✓" : "✓"}
-                            </span>
-                          )}
-                      {typingUsers[contact.phone] ? "" : contact.lastMsg}
+                      {isGroup && (Object.keys(groupTypingUsers).some((k) => k.startsWith(`${item.groupId}_`)) || Object.keys(groupEditingUsers).some((k) => k.startsWith(`${item.groupId}_`)))
+                        ? (() => {
+                            const typingPhones = Object.keys(groupTypingUsers)
+                              .filter((k) => k.startsWith(`${item.groupId}_`))
+                              .map((k) => k.replace(`${item.groupId}_`, ""));
+                            const editingPhones = Object.keys(groupEditingUsers)
+                              .filter((k) => k.startsWith(`${item.groupId}_`))
+                              .map((k) => k.replace(`${item.groupId}_`, ""));
+                            const resolveName = (p) => {
+                              const saved = contacts.find((c) => c.phone === p);
+                              if (saved && saved.name !== saved.phone) return saved.name;
+                              return p;
+                            };
+                            const allPhones = [...new Set([...typingPhones, ...editingPhones])];
+                            const names = allPhones.map(resolveName);
+                            const isEditing = editingPhones.length > 0;
+                            const action = isEditing ? "editando" : "escribiendo";
+                            if (names.length === 1) return `✏️ ${names[0]} ${action}...`;
+                            if (names.length === 2) return `✏️ ${names[0]} y ${names[1]} ${action}...`;
+                            return `✏️ ${names.length} personas ${action}...`;
+                          })()
+                        : !isGroup && editingUsers[item.phone]
+                          ? `✏️ editando...`
+                          : !isGroup && typingUsers[item.phone]
+                            ? typingIndicator()
+                            : !isGroup && item.lastMsgFrom === "me" && (
+                                <span
+                                  className={`sw-contact-read-check ${item.lastMsgRead ? "read" : ""}`}
+                                >
+                                  {item.lastMsgRead ? "✓✓" : "✓"}
+                                </span>
+                              )}
+                      {!(isGroup && (Object.keys(groupTypingUsers).some((k) => k.startsWith(`${item.groupId}_`)) || Object.keys(groupEditingUsers).some((k) => k.startsWith(`${item.groupId}_`)))) && !isGroup && (typingUsers[item.phone] || editingUsers[item.phone]) ? "" : (!(isGroup && (Object.keys(groupTypingUsers).some((k) => k.startsWith(`${item.groupId}_`)) || Object.keys(groupEditingUsers).some((k) => k.startsWith(`${item.groupId}_`)))) ? item.lastMsg : "")}
                     </span>
-                    <span
-                      className={`sw-contact-status-indicator ${contact.status}`}
-                    >
-                      {contact.status === "online" ? "● En línea" : ""}
-                    </span>
-                    {contact.unread > 0 && (
-                      <span className="sw-unread-badge">{contact.unread}</span>
+                    {isGroup ? (
+                      <span className="sw-contact-status-indicator" style={{ color: "#10b981" }}>
+                        {item.memberCount} miembros
+                      </span>
+                    ) : (
+                      <span
+                        className={`sw-contact-status-indicator ${item.status}`}
+                      >
+                        {item.status === "online"
+                          ? "● En línea"
+                          : item.status === "away"
+                            ? "○ Ausente"
+                            : ""}
+                      </span>
+                    )}
+                    {item.unread > 0 && (
+                      <span className="sw-unread-badge">{item.unread}</span>
                     )}
                   </div>
                 </div>
@@ -1870,374 +3542,168 @@ function Header({ phone, onLogout }) {
             </li>
           )}
         </ul>
-      </aside>
+        )}
 
-      {notificationsPanelOpen && (
-        <div
-          className="sw-notifications-modal-overlay"
-          onClick={() => setNotificationsPanelOpen(false)}
-        >
-          <div
-            className="sw-notifications-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sw-notifications-panel">
-              <div className="sw-notifications-panel-header">
-                <div>
-                  <div className="sw-notifications-panel-title">
-                    Ajustes de notificaciones
-                  </div>
-                  <div className="sw-notifications-panel-subtitle">
-                    Configura alertas para{" "}
-                    {WORKSPACES.find((w) => w.id === currentWorkspace)?.name}.
-                  </div>
-                </div>
-                <button
-                  className="sw-notifications-close"
-                  onClick={() => setNotificationsPanelOpen(false)}
-                  title="Cerrar"
-                >
-                  ×
-                </button>
-              </div>
-              <div className="sw-notifications-controls">
-                <label className="sw-switch-row">
-                  <span>Notificaciones activas</span>
-                  <input
-                    type="checkbox"
-                    checked={currentNotificationSettings.enabled}
-                    onChange={(e) =>
-                      updateNotificationSetting({ enabled: e.target.checked })
-                    }
-                  />
-                </label>
-                <div className="sw-notifications-days">
-                  {NOTIFICATION_DAYS.map((day) => (
-                    <button
-                      key={day}
-                      type="button"
-                      className={`sw-notification-day ${currentNotificationSettings.days.includes(day) ? "active" : ""}`}
-                      onClick={() => toggleNotificationDay(day)}
-                    >
-                      {NOTIFICATION_DAY_LABELS[day]}
-                    </button>
-                  ))}
-                </div>
-                <div className="sw-notifications-time-row">
-                  <label>
-                    <span>Desde</span>
-                    <input
-                      type="time"
-                      value={currentNotificationSettings.startTime}
-                      onChange={(e) =>
-                        updateNotificationSetting({ startTime: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    <span>Hasta</span>
-                    <input
-                      type="time"
-                      value={currentNotificationSettings.endTime}
-                      onChange={(e) =>
-                        updateNotificationSetting({ endTime: e.target.value })
-                      }
-                    />
-                  </label>
-                </div>
-                <button
-                  type="button"
-                  className="sw-btn sw-btn-primary sw-notifications-save"
-                  disabled={savingNotificationSettings}
-                  onClick={() =>
-                    saveNotificationSettings(
-                      currentWorkspace,
-                      currentNotificationSettings,
-                    )
-                  }
-                >
-                  {savingNotificationSettings
-                    ? "Guardando..."
-                    : "Guardar ajustes"}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Menú Contextual (Click Derecho) */}
-      {contextMenu && (
-        <div
-          ref={contextMenuRef}
-          className="sw-context-menu"
-          style={{ top: contextMenu.y, left: contextMenu.x }}
-        >
-          {contextMenu.type === "user" ? (
-            <>
-              <button
-                className="sw-context-menu-option"
-                onClick={() => {
-                  setContextMenu(null);
-                  profilePicInputRef.current?.click();
-                }}
-              >
-                <span className="sw-context-menu-icon">📷</span>
-                <span className="sw-context-menu-name">
-                  Elegir foto de perfil
-                </span>
-              </button>
-              <button
-                className="sw-context-menu-option"
-                onClick={() => {
-                  setContextMenu(null);
-                  setWhatsAppManagerOpen(true);
-                }}
-              >
-                <span className="sw-context-menu-icon">📱</span>
-                <span className="sw-context-menu-name">
-                  Gestión de WhatsApp
-                </span>
-              </button>
-            </>
-          ) : contextMenu.type === "workspace" ? (
-            <>
-              <button
-                className="sw-context-menu-option"
-                onClick={() => {
-                  setCurrentWorkspace(contextMenu.workspaceId);
-                  setNotificationsPanelOpen(true);
-                  setContextMenu(null);
-                }}
-              >
-                <span className="sw-context-menu-icon">🔔</span>
-                <span className="sw-context-menu-name">Notificaciones</span>
-              </button>
-              <button
-                className="sw-context-menu-option"
-                onClick={() => {
-                  setCurrentWorkspace(contextMenu.workspaceId);
-                  setNotificationsPanelOpen(true);
-                  setContextMenu(null);
-                }}
-              >
-                <span className="sw-context-menu-icon">⚙️</span>
-                <span className="sw-context-menu-name">Configuración</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="sw-context-menu-has-submenu">
-                <button className="sw-context-menu-option">
-                  <span className="sw-context-menu-icon">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      width="16"
-                      height="16"
-                    >
-                      <path d="M4 12h16M14 6l6 6-6 6" />
+        {/* Contactos guardados por workspace */}
+        {savedContactsByWorkspace.length > 0 && (
+          <div className="sw-saved-contacts-section">
+            <button
+              className="sw-saved-contacts-toggle"
+              onClick={() => setShowSavedContacts(!showSavedContacts)}
+            >
+              {showSavedContacts ? (
+                <>
+                  <span className="sw-saved-contacts-label">← Volver a conversaciones</span>
+                </>
+              ) : (
+                <>
+                  <span className="sw-saved-contacts-label">Contactos guardados</span>
+                  <span className="sw-saved-contacts-arrow">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="14" height="14">
+                      <polyline points="6 9 12 15 18 9" />
                     </svg>
                   </span>
-                  <span className="sw-context-menu-name">Mover a...</span>
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    width="14"
-                    height="14"
-                    style={{ marginLeft: "auto", opacity: 0.5 }}
-                  >
-                    <polyline points="9 18 15 12 9 6" />
-                  </svg>
-                </button>
-
-                <div className="sw-context-submenu">
-                  {WORKSPACES.map((ws) => (
-                    <button
-                      key={ws.id}
-                      className={`sw-context-menu-option ${contextMenu.contact.workspace === ws.id ? "active" : ""}`}
-                      data-workspace={ws.id}
-                      onClick={() =>
-                        moveContactToWorkspace(contextMenu.contact, ws.id)
-                      }
-                    >
-                      <span className="sw-context-menu-icon">{ws.icon}</span>
-                      <span className="sw-context-menu-name">{ws.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sw-context-menu-divider"></div>
-
-              <button
-                className="sw-context-menu-option sw-context-delete"
-                onClick={() => deleteContact(contextMenu.contact)}
-              >
-                <span className="sw-context-menu-icon">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    width="16"
-                    height="16"
-                  >
-                    <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                  </svg>
-                </span>
-                <span className="sw-context-menu-name">Eliminar contacto</span>
-              </button>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* ── Panel principal ───────────────────────── */}
-      {contactModalOpen && activeContact && (
-        <div
-          className="sw-contact-modal-overlay"
-          onClick={() => setContactModalOpen(false)}
-        >
-          <div
-            className="sw-contact-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sw-contact-modal-header">
-              <div>
-                <h3>Agregar o editar contacto</h3>
-                <p>{activeContact.phone}</p>
-              </div>
-              <button
-                className="sw-contact-modal-close"
-                onClick={() => setContactModalOpen(false)}
-                title="Cerrar"
-              >
-                ×
-              </button>
-            </div>
-
-            <label className="sw-contact-modal-field">
-              <span>Nombre del contacto</span>
-              <input
-                type="text"
-                value={contactModalName}
-                onChange={(e) => setContactModalName(e.target.value)}
-                placeholder="Escribe un nombre"
-                autoFocus
-              />
-            </label>
-
-            <div className="sw-contact-modal-field">
-              <span>Espacio de trabajo</span>
-              <div className="sw-modal-workspace">
-                {WORKSPACES.map((ws) => (
-                  <button
-                    key={ws.id}
-                    className={`sw-modal-workspace-option ${contactModalWorkspace === ws.id ? "active" : ""}`}
-                    data-workspace={ws.id}
-                    onClick={() => setContactModalWorkspace(ws.id)}
-                  >
-                    <span className="sw-modal-workspace-icon">{ws.icon}</span>
-                    <span className="sw-modal-workspace-name">{ws.name}</span>
-                  </button>
+                </>
+              )}
+            </button>
+            {showSavedContacts && (
+              <div className="sw-saved-contacts-content">
+                {savedContactsByWorkspace.map((ws) => (
+                  <div key={ws.id} className="sw-saved-workspace-group">
+                    <div className="sw-saved-workspace-header" style={{ borderLeftColor: ws.color }}>
+                      <span className="sw-saved-workspace-icon">{ws.icon}</span>
+                      <span className="sw-saved-workspace-name">{ws.name}</span>
+                      <span className="sw-saved-workspace-count">{ws.items.length}</span>
+                    </div>
+                    <ul className="sw-saved-contacts-list">
+                      {ws.items.map((item, i) => {
+                        const isGroup = item.isGroup;
+                        const colorIdx = isGroup
+                          ? groups.indexOf(item)
+                          : contacts.indexOf(item);
+                        const [from, to] = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];
+                        return (
+                          <li
+                            key={item.phone || item.groupId}
+                            className="sw-saved-contact-item"
+                            onClick={() => isGroup ? openGroup(item) : openContact(item)}
+                          >
+                            {isGroup ? (
+                              <div className="sw-saved-avatar sw-saved-avatar-group">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
+                                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                                  <circle cx="9" cy="7" r="4" />
+                                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                                </svg>
+                              </div>
+                            ) : (
+                              <div
+                                className="sw-saved-avatar"
+                                style={{ background: `linear-gradient(135deg, ${from}, ${to})` }}
+                              >
+                                {item.avatar}
+                              </div>
+                            )}
+                            <div className="sw-saved-contact-info">
+                              <span className="sw-saved-contact-name">{item.name}</span>
+                              <span className={`sw-saved-contact-phone ${!isGroup && (typingUsers[item.phone] || editingUsers[item.phone]) ? "typing" : ""}`}>
+                                {!isGroup && editingUsers[item.phone]
+                                  ? "✏️ editando..."
+                                  : !isGroup && typingUsers[item.phone]
+                                    ? typingIndicator()
+                                    : isGroup ? `${item.memberCount} miembros` : item.phone}
+                              </span>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
                 ))}
               </div>
-            </div>
-
-            <div className="sw-contact-modal-actions">
-              <button
-                className="sw-contact-modal-secondary"
-                onClick={() => setContactModalOpen(false)}
-              >
-                Cancelar
-              </button>
-              <button
-                className="sw-contact-modal-primary"
-                onClick={handleSaveContactToSession}
-                disabled={savingContact}
-              >
-                {savingContact ? "Guardando..." : "Guardar contacto"}
-              </button>
-            </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </aside>
 
-      {/* ── Modal Confirmar Eliminar Contacto ───────────────────────── */}
-      {deleteConfirmOpen && deleteContactTarget && (
-        <div
-          className="sw-contact-modal-overlay"
-          onClick={() => {
-            setDeleteConfirmOpen(false);
-            setDeleteContactTarget(null);
-          }}
-        >
-          <div
-            className="sw-delete-confirm-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sw-delete-confirm-icon">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                width="32"
-                height="32"
-              >
-                <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                <line x1="10" y1="11" x2="10" y2="17" />
-                <line x1="14" y1="11" x2="14" y2="17" />
-              </svg>
-            </div>
-            <h3>Eliminar contacto</h3>
-            <p>
-              ¿Seguro que quieres eliminar a{" "}
-              <strong>{deleteContactTarget.name || deleteContactTarget.phone}</strong>{" "}
-              de tus contactos?
-            </p>
-            <div className="sw-contact-modal-actions">
-              <button
-                className="sw-contact-modal-secondary"
-                onClick={() => {
-                  setDeleteConfirmOpen(false);
-                  setDeleteContactTarget(null);
-                }}
-              >
-                Cancelar
-              </button>
-              <button
-                className="sw-delete-confirm-btn"
-                onClick={confirmDeleteContact}
-              >
-                Eliminar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <NotificationsPanel
+        isOpen={notificationsPanelOpen}
+        currentWorkspace={currentWorkspace}
+        settings={currentNotificationSettings}
+        saving={savingNotificationSettings}
+        onUpdate={updateNotificationSetting}
+        onToggleDay={toggleNotificationDay}
+        onSave={() => saveNotificationSettings(currentWorkspace, currentNotificationSettings)}
+        onClose={() => setNotificationsPanelOpen(false)}
+      />
+
+      <ContextMenu
+        contextMenu={contextMenu}
+        onMoveToWorkspace={moveContactToWorkspace}
+        onMoveGroupToWorkspace={moveGroupToWorkspace}
+        onDeleteContact={deleteContact}
+        onLeaveGroup={handleLeaveGroup}
+        onChangePhoto={() => profilePicInputRef.current?.click()}
+        onOpenWhatsAppManager={() => setWhatsAppManagerOpen(true)}
+        onOpenNotifications={() => {
+          setCurrentWorkspace(contextMenu?.workspaceId);
+          setNotificationsPanelOpen(true);
+        }}
+        onClose={() => setContextMenu(null)}
+      />
+
+      <ContactModal
+        isOpen={contactModalOpen}
+        contact={activeContact}
+        name={contactModalName}
+        workspace={contactModalWorkspace}
+        saving={savingContact}
+        onNameChange={setContactModalName}
+        onWorkspaceChange={setContactModalWorkspace}
+        onSave={handleSaveContactToSession}
+        onClose={() => setContactModalOpen(false)}
+      />
+
+      <DeleteContactConfirmModal
+        isOpen={deleteConfirmOpen}
+        contact={deleteContactTarget}
+        onConfirm={confirmDeleteContact}
+        onCancel={() => {
+          setDeleteConfirmOpen(false);
+          setDeleteContactTarget(null);
+        }}
+      />
+
+      <LeaveGroupConfirmModal
+        isOpen={leaveGroupConfirmOpen}
+        group={leaveGroupTarget}
+        onConfirm={confirmLeaveGroup}
+        onCancel={() => {
+          setLeaveGroupConfirmOpen(false);
+          setLeaveGroupTarget(null);
+        }}
+      />
 
       <main className="sw-main">
+        {/* Overlay de conexión */}
+        {socketStatus === "connecting" && (
+          <div className="sw-connecting-overlay">
+            <div className="sw-connecting-spinner" />
+            <span className="sw-connecting-text">Conectando...</span>
+          </div>
+        )}
         {activeContact ? (
           <div className="sw-chat-window">
             {/* Cabecera del chat */}
             <div className="sw-chat-header">
               <button
                 className="sw-back-btn"
-                onClick={() => setSidebarOpen(true)}
+                onClick={() => {
+                  setSidebarOpen(true);
+                  setActiveId(null);
+                  activeIdRef.current = null;
+                }}
                 title="Volver"
               >
                 <svg
@@ -2291,12 +3757,14 @@ function Header({ phone, onLogout }) {
                   className={`sw-chat-header-status ${activeContact.status}`}
                 >
                   {typing
-                    ? "✏️ escribiendo..."
+                    ? typingIndicator()
                     : activeContact.status === "online"
                       ? "● En línea"
-                      : userLastSeen[activeId]
-                        ? `○ Visto hace ${formatLastSeen(userLastSeen[activeId])}`
-                        : "○ Desconectado"}
+                      : activeContact.status === "away"
+                        ? "○ Ausente"
+                        : userLastSeen[activeId]
+                          ? `○ Visto hace ${formatLastSeen(userLastSeen[activeId])}`
+                          : "○ Desconectado"}
                 </span>
               </div>
               <div className="sw-chat-header-actions">
@@ -2328,188 +3796,285 @@ function Header({ phone, onLogout }) {
               </div>
             </div>
 
-            <div className="sw-messages">
-              {currentMsgs.map((msg, idx) => (
-                <div
-                  key={msg.id ?? idx}
-                  className={`sw-msg-row ${msg.from === "me" ? "me" : "them"}`}
-                >
-                  {msg.from === "them" && (
-                    <div
-                      className="sw-msg-avatar"
-                      style={{
-                        background: `linear-gradient(135deg, ${avatarColors[0]}, ${avatarColors[1]})`,
-                      }}
-                    >
-                      {activeContact.avatar}
-                    </div>
-                  )}
-                  <div
-                    className={`sw-bubble ${msg.from} ${msg.type === "audio" ? "sw-bubble-audio" : ""} ${msg.type === "image" ? "sw-bubble-image" : ""}`}
-                  >
-                    {msg.type === "audio" && msg.audio ? (
-                      <div className="sw-voice-message">
-                        <div className="sw-voice-main-row">
-                          <button
-                            className={`sw-voice-play-btn ${currentlyPlayingAudioUrl === msg.audio ? "active" : ""}`}
-                            onClick={() => toggleAudioPlayback(msg.audio)}
-                          >
-                            {currentlyPlayingAudioUrl === msg.audio &&
-                            isPlaying ? (
-                              <i
-                                className="ri-pause-line"
-                                style={{ fontSize: "18px" }}
-                              ></i>
-                            ) : (
-                              <i
-                                className="ri-play-large-line"
-                                style={{ fontSize: "18px" }}
-                              ></i>
-                            )}
-                          </button>
-                          <div
-                            className="sw-voice-waveform"
-                            onClick={(e) => handleWaveformClick(e, msg.audio)}
-                            title="Haz clic para adelantar o retroceder"
-                          >
-                            {Array.from({ length: 28 }, (_, i) => {
-                              const isCurrent =
-                                currentlyPlayingAudioUrl === msg.audio;
-                              const progressRatio =
-                                isCurrent && audioDuration > 0
-                                  ? audioCurrentTime / audioDuration
-                                  : 0;
-                              const barRatio = i / 28;
-                              const isPlayed =
-                                isCurrent && barRatio <= progressRatio;
-                              const barHeight = [
-                                40, 70, 30, 90, 60, 80, 45, 100, 50, 75, 35, 85,
-                                65, 95, 40, 80, 55, 90, 70, 30, 85, 60, 75, 45,
-                                95, 50, 80, 60,
-                              ][i % 28];
+            <div
+              className="sw-messages"
+              ref={messagesContainerRef}
+              onScroll={handleScrollMessages}
+            >
+              {loadingMore && (
+                <div style={{ textAlign: "center", padding: "8px", color: "#999", fontSize: "13px" }}>
+                  Cargando mensajes anteriores...
+                </div>
+              )}
+{currentMsgs.map((msg, idx) => {
+                return (
+                  <MessageBubble
+                    msg={msg}
+                    idx={idx}
+                    activeContact={activeContact}
+                    avatarColors={avatarColors}
+                    newMessageIds={newMessageIds}
+                    setMsgContextMenu={setMsgContextMenu}
+                    currentlyPlayingAudioUrl={currentlyPlayingAudioUrl}
+                    isPlaying={isPlaying}
+                    audioDuration={audioDuration}
+                    audioCurrentTime={audioCurrentTime}
+                    toggleAudioPlayback={toggleAudioPlayback}
+                    handleWaveformClick={handleWaveformClick}
+                    formatAudioTime={formatAudioTime}
+                    handleTranscribeAudio={handleTranscribeAudio}
+                    transcriptions={transcriptions}
+                    setLightboxImg={setLightboxImg}
+                    formatFileSize={formatFileSize}
+                  />
+                );
+                /*
+                const isMe = msg.from === "me";
+                const senderName = isMe ? "Tú" : (activeContact?.name || "Contacto");
+                const senderInitial = senderName.substring(0, 2).toUpperCase();
+                const [c1, c2] = avatarColors;
 
-                              return (
-                                <span
-                                  key={i}
-                                  className={`sw-voice-bar ${isPlayed ? "played" : ""}`}
-                                  style={{
-                                    height: `${barHeight}%`,
-                                    backgroundColor: isPlayed
-                                      ? "#ffffff"
-                                      : "rgba(255, 255, 255, 0.35)",
-                                  }}
-                                />
-                              );
-                            })}
-                          </div>
-                          {currentlyPlayingAudioUrl === msg.audio && (
-                            <span className="sw-voice-duration">
-                              {formatAudioTime(audioCurrentTime)}
-                            </span>
-                          )}
-                          <svg
-                            className="sw-voice-mic-icon"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            width="14"
-                            height="14"
-                          >
-                            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                            <line x1="12" y1="19" x2="12" y2="23" />
-                            <line x1="8" y1="23" x2="16" y2="23" />
-                          </svg>
-                          {currentlyPlayingAudioUrl === msg.audio &&
-                            isPlaying && (
-                              <div className="sw-audio-playing-indicator">
-                                <div className="sw-audio-wave"></div>
+                return (
+                  <div
+                    key={msg.id ?? idx}
+                    className={`sw-group-msg-row ${isMe ? "me" : "them"} ${msg.from === "them" && !msg.isRead ? "unread" : ""} ${newMessageIds.has(msg.id) ? "new-message" : ""}`}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      if (msg.from === "me") {
+                        setMsgContextMenu({ x: e.clientX, y: e.clientY, msg, isGroup: false });
+                      }
+                    }}
+                  >
+                    {!isMe && (
+                      <div
+                        className="sw-group-msg-avatar"
+                        style={{ background: `linear-gradient(135deg, ${c1}, ${c2})` }}
+                      >
+                        {senderInitial}
+                      </div>
+                    )}
+                    <div className="sw-group-msg-content">
+                      {!isMe && (
+                        <span className="sw-group-msg-sender" style={{ color: c1 }}>
+                          {senderName}
+                        </span>
+                      )}
+                      <div className={`sw-group-bubble ${isMe ? "me" : "them"} ${msg.type === "audio" ? "sw-bubble-audio" : ""} ${msg.type === "image" ? "sw-bubble-image" : ""}`}>
+                        {msg.type === "audio" && msg.audio ? (
+                          <div className="sw-voice-message">
+                            <div className="sw-voice-main-row">
+                              <button
+                                className={`sw-voice-play-btn ${currentlyPlayingAudioUrl === msg.audio ? "active" : ""}`}
+                                onClick={() => toggleAudioPlayback(msg.audio)}
+                              >
+                                {currentlyPlayingAudioUrl === msg.audio &&
+                                isPlaying ? (
+                                  <i
+                                    className="ri-pause-line"
+                                    style={{ fontSize: "18px" }}
+                                  ></i>
+                                ) : (
+                                  <i
+                                    className="ri-play-large-line"
+                                    style={{ fontSize: "18px" }}
+                                  ></i>
+                                )}
+                              </button>
+                              <div
+                                className="sw-voice-waveform"
+                                onClick={(e) => handleWaveformClick(e, msg.audio)}
+                                title="Haz clic para adelantar o retroceder"
+                              >
+                                {Array.from({ length: 28 }, (_, i) => {
+                                  const isCurrent =
+                                    currentlyPlayingAudioUrl === msg.audio;
+                                  const progressRatio =
+                                    isCurrent && audioDuration > 0
+                                      ? audioCurrentTime / audioDuration
+                                      : 0;
+                                  const barRatio = i / 28;
+                                  const isPlayed =
+                                    isCurrent && barRatio <= progressRatio;
+                                  const barHeight = [
+                                    40, 70, 30, 90, 60, 80, 45, 100, 50, 75, 35, 85,
+                                    65, 95, 40, 80, 55, 90, 70, 30, 85, 60, 75, 45,
+                                    95, 50, 80, 60,
+                                  ][i % 28];
+
+                                  return (
+                                    <span
+                                      key={i}
+                                      className={`sw-voice-bar ${isPlayed ? "played" : ""}`}
+                                      style={{
+                                        height: `${barHeight}%`,
+                                        backgroundColor: isPlayed
+                                          ? "#ffffff"
+                                          : "rgba(255, 255, 255, 0.35)",
+                                      }}
+                                    />
+                                  );
+                                ))}
+                              </div>
+                              {currentlyPlayingAudioUrl === msg.audio && (
+                                <span className="sw-voice-duration">
+                                  {formatAudioTime(audioCurrentTime)}
+                                </span>
+                              )}
+                              <svg
+                                className="sw-voice-mic-icon"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                width="14"
+                                height="14"
+                              >
+                                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                                <line x1="12" y1="19" x2="12" y2="23" />
+                                <line x1="8" y1="23" x2="16" y2="23" />
+                              </svg>
+                              {currentlyPlayingAudioUrl === msg.audio &&
+                                isPlaying && (
+                                  <div className="sw-audio-playing-indicator">
+                                    <div className="sw-audio-wave"></div>
+                                  </div>
+                                )}
+                            </div>
+                            <button
+                              className="sw-transcribe-btn"
+                              onClick={() =>
+                                handleTranscribeAudio(msg.id, msg.audio)
+                              }
+                              disabled={transcriptions[msg.id]?.loading}
+                              title="Transcribir mensaje de voz"
+                            >
+                              <i className="ri-file-text-line" />
+                              <span>
+                                {transcriptions[msg.id]?.loading
+                                  ? "Transcribiendo..."
+                                  : transcriptions[msg.id]?.text
+                                    ? "Ocultar transcripción"
+                                    : "Transcribir"}
+                              </span>
+                            </button>
+                            {transcriptions[msg.id]?.text && (
+                              <div className="sw-transcription-box">
+                                <div className="sw-transcription-header">
+                                  <i className="ri-quill-pen-line" />
+                                  <span>Transcripción</span>
+                                </div>
+                                <p className="sw-transcription-text">
+                                  "{transcriptions[msg.id].text}"
+                                </p>
                               </div>
                             )}
-                        </div>
-                        <button
-                          className="sw-transcribe-btn"
-                          onClick={() =>
-                            handleTranscribeAudio(msg.id, msg.audio)
-                          }
-                          disabled={transcriptions[msg.id]?.loading}
-                          title="Transcribir mensaje de voz"
-                        >
-                          <i className="ri-file-text-line" />
-                          <span>
-                            {transcriptions[msg.id]?.loading
-                              ? "Transcribiendo..."
-                              : transcriptions[msg.id]?.text
-                                ? "Ocultar transcripción"
-                                : "Transcribir"}
-                          </span>
-                        </button>
-                        {transcriptions[msg.id]?.text && (
-                          <div className="sw-transcription-box">
-                            <div className="sw-transcription-header">
-                              <i className="ri-quill-pen-line" />
-                              <span>Transcripción</span>
-                            </div>
-                            <p className="sw-transcription-text">
-                              "{transcriptions[msg.id].text}"
-                            </p>
                           </div>
-                        )}
-                      </div>
-                    ) : msg.type === "image" &&
-                      (msg.image || (msg.images && msg.images[0])) ? (
-                      <div className="sw-image-message">
-                        <img
-                          src={msg.image || (msg.images && msg.images[0])}
-                          alt="Imagen"
-                          className="sw-image-msg"
-                          onClick={() =>
-                            setLightboxImg(
-                              msg.image || (msg.images && msg.images[0]),
-                            )
-                          }
-                        />
-                      </div>
-                    ) : msg.type === "video" &&
-                      (msg.video ||
-                        (msg.videos && msg.videos[0]) ||
-                        (msg.images && msg.images[0])) ? (
-                      <div className="sw-video-message">
-                        <video
-                          src={
-                            msg.video ||
+                        ) : msg.type === "image" &&
+                          (msg.image || (msg.images && msg.images[0])) ? (
+                          <div className="sw-image-message">
+                            <img
+                              src={msg.image || (msg.images && msg.images[0])}
+                              alt="Imagen"
+                              className="sw-image-msg"
+                              onClick={() =>
+                                setLightboxImg(
+                                  msg.image || (msg.images && msg.images[0]),
+                                )
+                              }
+                            />
+                          </div>
+                        ) : msg.type === "video" &&
+                          (msg.video ||
                             (msg.videos && msg.videos[0]) ||
-                            (msg.images && msg.images[0])
-                          }
-                          controls
-                          className="sw-video-msg"
-                          style={{ maxWidth: "100%", borderRadius: "8px" }}
-                        />
-                      </div>
-                    ) : (
-                      <span className="sw-bubble-text">{msg.text}</span>
-                    )}
-                    <span className="sw-bubble-time">{msg.time}</span>
-                    {msg.from === "me" && (
-                      <span className="sw-message-status">
-                        {msg.isRead ? (
-                          <span className="sw-double-check-blue">✓✓</span>
+                            (msg.images && msg.images[0])) ? (
+                          <div className="sw-video-message">
+                            <video
+                              src={
+                                msg.video ||
+                                (msg.videos && msg.videos[0]) ||
+                                (msg.images && msg.images[0])
+                              }
+                              controls
+                              className="sw-video-msg"
+                              style={{ maxWidth: "100%", borderRadius: "8px" }}
+                            />
+                          </div>
+                        ) : msg.type === "file" && msg.files ? (
+                          <div className="sw-files-list">
+                            {(Array.isArray(msg.files) ? msg.files : []).map((file, fi) => (
+                              <a
+                                key={fi}
+                                href={file.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="sw-file-item"
+                                style={{
+                                  display: "flex", alignItems: "center", gap: "8px",
+                                  padding: "8px 12px", background: "rgba(255,255,255,0.06)",
+                                  borderRadius: "8px", textDecoration: "none", color: "#e2e8f0",
+                                  marginBottom: "4px",
+                                }}
+                              >
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20" style={{ flexShrink: 0 }}>
+                                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                  <polyline points="14 2 14 8 20 8" />
+                                </svg>
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                  <div style={{ fontSize: "13px", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</div>
+                                  <div style={{ fontSize: "11px", opacity: 0.6 }}>{formatFileSize(file.size)}</div>
+                                </div>
+                              </a>
+                            ))}
+                          </div>
                         ) : (
-                          <span className="sw-single-check">✓</span>
+                          <span className="sw-group-bubble-text">{msg.text}</span>
                         )}
-                      </span>
-                    )}
+                      </div>
+                      <div className="sw-group-msg-meta">
+                        <span className="sw-group-msg-time">
+                          {msg.editedAt ? "editado · " : ""}{msg.time}
+                        </span>
+                        {isMe && (
+                          <span
+                            className={msg.isRead ? "sw-double-check-blue" : "sw-single-check"}
+                          >
+                            {msg.isRead ? "✓✓" : "✓"}
+                          </span>
+                        )}
+                        {isMe && (
+                          <span
+                            className="sw-msg-options-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setMsgContextMenu({
+                                x: Math.min(rect.left, window.innerWidth - 180),
+                                y: rect.top - 120,
+                                msg,
+                                isGroup: false,
+                              });
+                            }}
+                            style={{
+                              cursor: "pointer", color: "rgba(255,255,255,0.5)",
+                              fontSize: "14px", padding: "0 2px", marginLeft: "4px",
+                              lineHeight: 1, userSelect: "none",
+                            }}
+                          >⋯</span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
-
+                );
+                */
+                return null;
+              })}
               {/* Audio oculto para reproducción */}
               <audio
                 ref={audioRef}
-                src={currentlyPlayingAudioUrl || ""}
+                src={currentlyPlayingAudioUrl || undefined}
                 onPlay={() => {
                   setIsPlaying(true);
                   setCurrentlyPlayingAudio(true);
@@ -2532,29 +4097,19 @@ function Header({ phone, onLogout }) {
                   setIsPlaying(false);
                   setCurrentlyPlayingAudio(false);
                   setAudioCurrentTime(0);
-                  if (audioQueueRef.current.length > 0) {
-                    const nextUrl = audioQueueRef.current.shift();
-                    setCurrentlyPlayingAudioUrl(nextUrl);
-                  } else {
-                    setCurrentlyPlayingAudioUrl(null);
-                  }
+                  setCurrentlyPlayingAudioUrl(null);
                 }}
                 onError={(e) => {
                   console.error("Error en reproductor de audio:", e);
                   setIsPlaying(false);
                   setCurrentlyPlayingAudio(false);
                   setAudioCurrentTime(0);
-                  if (audioQueueRef.current.length > 0) {
-                    const nextUrl = audioQueueRef.current.shift();
-                    setCurrentlyPlayingAudioUrl(nextUrl);
-                  } else {
-                    setCurrentlyPlayingAudioUrl(null);
-                  }
+                  setCurrentlyPlayingAudioUrl(null);
                 }}
               />
 
-              {/* Indicador de escritura */}
-              {typing && (
+              {/* Indicador de escritura/editando */}
+              {(typing || editing) && (
                 <div className="sw-msg-row them">
                   <div
                     className="sw-msg-avatar"
@@ -2565,14 +4120,63 @@ function Header({ phone, onLogout }) {
                     {activeContact.avatar}
                   </div>
                   <div className="sw-bubble them sw-typing-bubble">
-                    <span className="sw-dot" />
-                    <span className="sw-dot" />
-                    <span className="sw-dot" />
+                    {editing ? (
+                      <span style={{ color: "#94a3b8", fontSize: "13px", fontStyle: "italic" }}>✏️ editando...</span>
+                    ) : (
+                      <>
+                        <span className="sw-dot" />
+                        <span className="sw-dot" />
+                        <span className="sw-dot" />
+                      </>
+                    )}
                   </div>
                 </div>
               )}
               <div ref={messagesEndRef} />
             </div>
+
+            {/* Barra de respuesta/edición */}
+            {(replyToMsg || editingMsg) && (
+              <div className="sw-reply-bar" style={{
+                display: "flex", alignItems: "center", gap: "8px",
+                padding: "8px 16px", background: "rgba(16, 185, 129, 0.1)",
+                borderTop: "1px solid rgba(16, 185, 129, 0.2)", fontSize: "12px",
+                color: "#94a3b8"
+              }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  {replyToMsg && (
+                    <>
+                      <div style={{ fontWeight: 600, color: "#10b981", marginBottom: "2px" }}>
+                        ↩ Respondiendo a {replyToMsg.sender}
+                      </div>
+                      <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {replyToMsg.text}
+                      </div>
+                    </>
+                  )}
+                  {editingMsg && (
+                    <>
+                      <div style={{ fontWeight: 600, color: "#10b981", marginBottom: "2px" }}>
+                        ✏️ Editando mensaje
+                      </div>
+                      <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {editingMsg.text}
+                      </div>
+                    </>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    if (editingMsg) {
+                      socket.emit("stop_typing_edit", { senderPhone: phone, receiverPhone: activeIdRef.current });
+                    }
+                    setReplyToMsg(null);
+                    setEditingMsg(null);
+                  }}
+                  style={{ color: "#94a3b8", background: "none", border: "none", cursor: "pointer", fontSize: "16px", padding: "2px 6px" }}
+                >✕</button>
+              </div>
+            )}
 
             {/* Input de mensaje */}
             <div className="sw-chat-input-bar">
@@ -2928,6 +4532,14 @@ function Header({ phone, onLogout }) {
                     onChange={handleImageSelect}
                     style={{ display: "none" }}
                   />
+                  <input
+                    id="doc-file-input"
+                    type="file"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z"
+                    multiple
+                    onChange={handleFileSelect}
+                    style={{ display: "none" }}
+                  />
                   <button
                     className="sw-icon-btn"
                     title="Adjuntar imagen"
@@ -2942,6 +4554,23 @@ function Header({ phone, onLogout }) {
                       strokeLinejoin="round"
                     >
                       <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                    </svg>
+                  </button>
+                  <button
+                    className="sw-icon-btn"
+                    title="Adjuntar archivo"
+                    onClick={() => document.getElementById("doc-file-input")?.click()}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
                     </svg>
                   </button>
                   <button
@@ -2972,7 +4601,30 @@ function Header({ phone, onLogout }) {
                     }}
                     onKeyDown={handleKeyDown}
                   />
-                  {input.trim() ? (
+                  {editingMsg ? (
+                    <div style={{ display: "flex", gap: "6px" }}>
+                      <button
+                        className="sw-send-btn active"
+                        onClick={sendMessage}
+                        title="Confirmar edición (Enter)"
+                        style={{ borderRadius: "8px", padding: "8px 14px", fontSize: "13px" }}
+                      >
+                        ✏️ Editar
+                      </button>
+                      <button
+                        className="sw-send-btn"
+                        onClick={() => {
+                          socket.emit("stop_typing_edit", { senderPhone: phone, receiverPhone: activeIdRef.current });
+                          setEditingMsg(null);
+                          setInput("");
+                        }}
+                        title="Cancelar (Esc)"
+                        style={{ borderRadius: "8px", padding: "8px 14px", fontSize: "13px", background: "rgba(100,116,139,0.3)" }}
+                      >
+                        ✕ Cancelar
+                      </button>
+                    </div>
+                  ) : input.trim() ? (
                     <button
                       className="sw-send-btn active"
                       onClick={sendMessage}
@@ -3014,6 +4666,325 @@ function Header({ phone, onLogout }) {
               )}
             </div>
           </div>
+        ) : activeGroupId ? (
+          <div className="sw-chat-window">
+            {/* Cabecera del grupo */}
+            <div className="sw-chat-header">
+              <button
+                className="sw-back-btn"
+                onClick={() => {
+                  setSidebarOpen(true);
+                  setActiveGroupId(null);
+                  activeGroupIdRef.current = null;
+                }}
+                title="Volver"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+              <div
+                className="sw-chat-avatar-sm"
+                style={{
+                  background: "linear-gradient(135deg, #10b981, #06b6d4)",
+                  cursor: "pointer",
+                }}
+                onClick={() => setGroupInfoPanelOpen(true)}
+              >
+                {groupInfo?.avatar ? (
+                  <img src={groupInfo.avatar} alt="" style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
+                ) : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" width="20" height="20" style={{ color: "white" }}>
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                  </svg>
+                )}
+              </div>
+              <div className="sw-chat-header-info">
+                <span className="sw-chat-header-name">{groupInfo?.name || "Grupo"}</span>
+                <span className={`sw-chat-header-status ${(Object.keys(groupTypingUsers).some((k) => k.startsWith(`${activeGroupId}_`)) || Object.keys(groupEditingUsers).some((k) => k.startsWith(`${activeGroupId}_`))) ? "typing" : "online"}`}>
+                  {(Object.keys(groupTypingUsers).some((k) => k.startsWith(`${activeGroupId}_`)) || Object.keys(groupEditingUsers).some((k) => k.startsWith(`${activeGroupId}_`)))
+                    ? (() => {
+                        const typingPhones = Object.keys(groupTypingUsers)
+                          .filter((k) => k.startsWith(`${activeGroupId}_`))
+                          .map((k) => k.replace(`${activeGroupId}_`, ""));
+                        const editingPhones = Object.keys(groupEditingUsers)
+                          .filter((k) => k.startsWith(`${activeGroupId}_`))
+                          .map((k) => k.replace(`${activeGroupId}_`, ""));
+                        const resolveName = (p) => {
+                          const saved = contacts.find((c) => c.phone === p);
+                          if (saved && saved.name !== saved.phone) return saved.name;
+                          const member = groupMembers.find((m) => m.user_phone === p);
+                          if (member && member.name) return member.name;
+                          return p;
+                        };
+                        const allPhones = [...new Set([...typingPhones, ...editingPhones])];
+                        const names = allPhones.map(resolveName);
+                        const isEditing = editingPhones.length > 0;
+                        const action = isEditing ? "editando" : "escribiendo";
+                        if (names.length === 1) return `✏️ ${names[0]} ${action}...`;
+                        if (names.length === 2) return `✏️ ${names[0]} y ${names[1]} ${action}...`;
+                        return `✏️ ${names.length} personas ${action}...`;
+                      })()
+                    : `${groupMembers.length} miembro${groupMembers.length !== 1 ? "s" : ""}`}
+                </span>
+              </div>
+              <div className="sw-chat-header-actions">
+                <button
+                  className="sw-icon-btn"
+                  onClick={() => setGroupInfoPanelOpen(!groupInfoPanelOpen)}
+                  title="Info del grupo"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="18" height="18">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="16" x2="12" y2="12" />
+                    <line x1="12" y1="8" x2="12.01" y2="8" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            {/* Área de mensajes del grupo */}
+            <div
+              className="sw-messages"
+              ref={messagesContainerRef}
+              onScroll={handleScrollMessages}
+            >
+              {(groupMessages[activeGroupId] ?? []).map((msg, i) => (
+                <GroupMessageBubble
+                  key={msg.id || i}
+                  msg={msg}
+                  idx={i}
+                  groupMembers={groupMembers}
+                  phone={phone}
+                  contacts={contacts}
+                  groupReaders={groupReaders}
+                  setMsgContextMenu={setMsgContextMenu}
+                  setLightboxImg={setLightboxImg}
+                  formatFileSize={formatFileSize}
+                  showReadersFor={showReadersFor}
+                  setShowReadersFor={setShowReadersFor}
+                />
+              ))}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Indicador de typing/editing en grupo */}
+            {(Object.keys(groupTypingUsers).some((k) => k.startsWith(`${activeGroupId}_`)) || Object.keys(groupEditingUsers).some((k) => k.startsWith(`${activeGroupId}_`))) && (
+              <div className="sw-group-msg-row them">
+                {(() => {
+                  const typingPhones = Object.keys(groupTypingUsers)
+                    .filter((k) => k.startsWith(`${activeGroupId}_`))
+                    .map((k) => k.replace(`${activeGroupId}_`, ""));
+                  const editingPhones = Object.keys(groupEditingUsers)
+                    .filter((k) => k.startsWith(`${activeGroupId}_`))
+                    .map((k) => k.replace(`${activeGroupId}_`, ""));
+
+                  // Resolver nombre: contacts → groupMembers → teléfono
+                  const resolveName = (p) => {
+                    const saved = contacts.find((c) => c.phone === p);
+                    if (saved && saved.name !== saved.phone) return saved.name;
+                    const member = groupMembers.find((m) => m.user_phone === p);
+                    if (member && member.name) return member.name;
+                    return p;
+                  };
+
+                  const allPhones = [...new Set([...typingPhones, ...editingPhones])];
+                  const typingNames = allPhones.map(resolveName);
+                  const isEditing = editingPhones.length > 0;
+                  const action = isEditing ? "editando" : "escribiendo";
+                  const colorIdx = groupMembers.findIndex((m) => m.user_phone === allPhones[0]);
+                  const [tc1, tc2] = AVATAR_COLORS[colorIdx >= 0 ? colorIdx % AVATAR_COLORS.length : 0];
+
+                  let label = "";
+                  if (typingNames.length === 1) {
+                    label = `${typingNames[0]} ${action}...`;
+                  } else if (typingNames.length === 2) {
+                    label = `${typingNames[0]} y ${typingNames[1]} ${action}...`;
+                  } else if (typingNames.length <= 4) {
+                    label = `${typingNames.slice(0, -1).join(", ")} y ${typingNames[typingNames.length - 1]} ${action}...`;
+                  } else {
+                    label = `${typingNames.length} personas ${action}...`;
+                  }
+
+                  const firstName = typingNames[0] || "??";
+                  return (
+                    <>
+                      <div
+                        className="sw-group-msg-avatar"
+                        style={{ background: `linear-gradient(135deg, ${tc1}, ${tc2})` }}
+                      >
+                        {firstName.substring(0, 2).toUpperCase()}
+                      </div>
+                      <div className="sw-group-msg-content">
+                        <span className="sw-group-msg-sender" style={{ color: tc1 }}>
+                          {typingNames.length === 1 ? firstName : `${typingNames.length} personas`}
+                        </span>
+                        <div className="sw-group-bubble them sw-typing-bubble">
+                          {isEditing ? (
+                            <span style={{ color: "#94a3b8", fontSize: "13px", fontStyle: "italic" }}>✏️ {label}</span>
+                          ) : (
+                            <>
+                              <span className="sw-dot" />
+                              <span className="sw-dot" />
+                              <span className="sw-dot" />
+                            </>
+                          )}
+                        </div>
+                        <span className="sw-group-typing-label">{label}</span>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+
+            {/* Input del grupo */}
+            {(replyToMsg || editingMsg) && activeGroupId && (
+              <div className="sw-reply-bar" style={{
+                display: "flex", alignItems: "center", gap: "8px",
+                padding: "8px 16px", background: "rgba(16, 185, 129, 0.1)",
+                borderTop: "1px solid rgba(16, 185, 129, 0.2)", fontSize: "12px",
+                color: "#94a3b8"
+              }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  {replyToMsg && (
+                    <>
+                      <div style={{ fontWeight: 600, color: "#10b981", marginBottom: "2px" }}>
+                        ↩ Respondiendo a {replyToMsg.sender}
+                      </div>
+                      <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {replyToMsg.text}
+                      </div>
+                    </>
+                  )}
+                  {editingMsg && (
+                    <>
+                      <div style={{ fontWeight: 600, color: "#10b981", marginBottom: "2px" }}>
+                        ✏️ Editando mensaje
+                      </div>
+                      <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {editingMsg.text}
+                      </div>
+                    </>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    if (editingMsg) {
+                      socket.emit("stop_typing_edit_group", { groupId: activeGroupId, senderPhone: phone });
+                    }
+                    setReplyToMsg(null);
+                    setEditingMsg(null);
+                  }}
+                  style={{ color: "#94a3b8", background: "none", border: "none", cursor: "pointer", fontSize: "16px", padding: "2px 6px" }}
+                >✕</button>
+              </div>
+            )}
+            <div className="sw-chat-input-bar">
+              <input
+                id="group-doc-file-input"
+                type="file"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z"
+                multiple
+                onChange={handleFileSelect}
+                style={{ display: "none" }}
+              />
+              <button
+                className="sw-icon-btn"
+                title="Adjuntar archivo"
+                onClick={() => document.getElementById("group-doc-file-input")?.click()}
+                style={{ color: "#94a3b8", background: "none", border: "none", cursor: "pointer", padding: "4px" }}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                </svg>
+              </button>
+              <input
+                ref={groupInputRef}
+                type="text"
+                className="sw-chat-input"
+                placeholder="Escribe un mensaje..."
+                value={groupInput}
+                onChange={(e) => {
+                  setGroupInput(e.target.value);
+                  const isEditing = !!editingMsg;
+                  socket.emit(isEditing ? "typing_edit_group" : "typing_group", { groupId: activeGroupId, senderPhone: phone });
+
+                  // Enviar stop_typing después de 2 segundos sin escribir
+                  if (myGroupTypingTimeoutRef.current) {
+                    clearTimeout(myGroupTypingTimeoutRef.current);
+                  }
+                  myGroupTypingTimeoutRef.current = setTimeout(() => {
+                    socket.emit(isEditing ? "stop_typing_edit_group" : "stop_typing_group", { groupId: activeGroupId, senderPhone: phone });
+                  }, 2000);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    sendGroupMessage();
+                  }
+                  if (e.key === "Escape" && editingMsg) {
+                    socket.emit("stop_typing_edit_group", { groupId: activeGroupId, senderPhone: phone });
+                    setEditingMsg(null);
+                    setGroupInput("");
+                  }
+                }}
+              />
+              {editingMsg ? (
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <button
+                    className="sw-send-btn active"
+                    onClick={sendGroupMessage}
+                    title="Confirmar edición (Enter)"
+                    style={{ borderRadius: "8px", padding: "8px 14px", fontSize: "13px" }}
+                  >
+                    ✏️ Editar
+                  </button>
+                  <button
+                    className="sw-send-btn"
+                    onClick={() => {
+                      socket.emit("stop_typing_edit_group", { groupId: activeGroupId, senderPhone: phone });
+                      setEditingMsg(null);
+                      setGroupInput("");
+                    }}
+                    title="Cancelar (Esc)"
+                    style={{ borderRadius: "8px", padding: "8px 14px", fontSize: "13px", background: "rgba(100,116,139,0.3)" }}
+                  >
+                    ✕ Cancelar
+                  </button>
+                </div>
+              ) : (
+                <button className={`sw-send-btn ${groupInput.trim() ? "active" : ""}`} onClick={sendGroupMessage} disabled={!groupInput.trim()}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+                    <line x1="22" y1="2" x2="11" y2="13" />
+                    <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                  </svg>
+                </button>
+              )}
+            </div>
+
+            {/* Panel de info del grupo */}
+            {groupInfoPanelOpen && (
+              <GroupInfoPanel
+                group={groupInfo}
+                members={groupMembers}
+                myRole={myGroupRole}
+                myCanAddMembers={myCanAddMembers}
+                currentUserPhone={phone}
+                onClose={() => setGroupInfoPanelOpen(false)}
+                onAddMember={() => setAddMemberModalOpen(true)}
+                onRemoveMember={(memberPhone) => removeGroupMember(activeGroupId, memberPhone)}
+                onTogglePermission={(memberPhone, canAdd) => toggleMemberPermission(activeGroupId, memberPhone, canAdd)}
+                onLeaveGroup={() => leaveGroup(activeGroupId)}
+                onDeleteGroup={() => deleteGroup(activeGroupId)}
+                onEditGroup={() => {/* TODO: Edit group modal */}}
+              />
+            )}
+          </div>
         ) : (
           <div className="sw-welcome">
             <div className="sw-welcome-icon">
@@ -3034,240 +5005,162 @@ function Header({ phone, onLogout }) {
         )}
       </main>
 
-      {/* ── Modal de Nueva Conversación ────────────────── */}
-      {modalOpen && (
-        <div className="sw-modal-overlay">
-          <div className="sw-modal">
-            <div className="sw-modal-header">
-              <h3 className="sw-modal-title">Nueva Conversación</h3>
-              <button
-                className="sw-modal-close-btn"
-                type="button"
-                onClick={() => {
-                  setModalOpen(false);
-                  setNewPhone("");
-                  setNewContactName("");
-                  setModalError("");
-                }}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  width="18"
-                  height="18"
-                >
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </div>
+      <NewConversationModal
+        isOpen={modalOpen}
+        newPhone={newPhone}
+        newCountry={newCountry}
+        newContactName={newContactName}
+        modalError={modalError}
+        checkingContact={checkingContact}
+        countryDropdownOpen={countryDropdownOpen}
+        onPhoneChange={(val) => {
+          if (modalError) setModalError("");
+          const clean = val.replace(/\D/g, "");
+          if (clean.length <= newCountry.maxLength) setNewPhone(clean);
+        }}
+        onCountryChange={(c) => {
+          setNewCountry(c);
+          setCountryDropdownOpen(false);
+          setNewPhone("");
+        }}
+        onContactNameChange={setNewContactName}
+        onSubmit={handleStartChat}
+        onClose={() => {
+          setModalOpen(false);
+          setNewPhone("");
+          setNewContactName("");
+          setModalError("");
+        }}
+        onToggleCountryDropdown={() => setCountryDropdownOpen(!countryDropdownOpen)}
+      />
 
-            <form onSubmit={handleStartChat}>
-              <div className="sw-modal-body">
-                <span className="sw-modal-label">País / Código</span>
+      <ImageLightbox
+        imageUrl={lightboxImg}
+        onClose={() => setLightboxImg(null)}
+      />
 
-                {/* Selector de País en Modal */}
-                <div
-                  className="country-selector sw-modal-country"
-                  ref={modalCountryDropdownRef}
-                  style={{ position: "relative" }}
-                >
-                  <button
-                    type="button"
-                    className={`selected-country-btn ${countryDropdownOpen ? "active" : ""}`}
-                    onClick={() => setCountryDropdownOpen(!countryDropdownOpen)}
-                    style={{ width: "100%", justifyContent: "space-between" }}
-                  >
-                    <div className="country-btn-content">
-                      <span className="country-flag">{newCountry.flag}</span>
-                      <span className="country-name">{newCountry.name}</span>
-                      <span className="country-dial-code">
-                        {newCountry.code}
-                      </span>
-                    </div>
-                    <svg
-                      className="chevron-icon"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </button>
+      <CreateGroupModal
+        isOpen={createGroupModalOpen}
+        onClose={() => setCreateGroupModalOpen(false)}
+        onGroupCreated={(group) => {
+          // Agregar el grupo a la lista
+          setGroups((prev) => [
+            {
+              id: `group_${group.id}`,
+              groupId: group.id,
+              name: group.name,
+              avatar: group.name.substring(0, 2).toUpperCase(),
+              isGroup: true,
+              memberCount: 1,
+              unread: 0,
+              lastMsg: "",
+              lastMsgFrom: null,
+              time: new Date().toLocaleTimeString("es-CO", {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+              workspace: group.workspace || "personal",
+            },
+            ...prev,
+          ]);
+          // Abrir el grupo recién creado
+          openGroup({
+            groupId: group.id,
+            name: group.name,
+          });
+        }}
+      />
 
-                  {countryDropdownOpen && (
-                    <div
-                      className="dropdown-panel"
-                      style={{
-                        width: "100%",
-                        position: "absolute",
-                        top: "100%",
-                        left: 0,
-                        zIndex: 1100,
-                      }}
-                    >
-                      <div
-                        className="dropdown-options"
-                        style={{ maxHeight: "180px" }}
-                      >
-                        {countries.map((c) => (
-                          <button
-                            key={c.name}
-                            type="button"
-                            className={`dropdown-option ${newCountry.name === c.name ? "selected" : ""}`}
-                            onClick={() => {
-                              setNewCountry(c);
-                              setCountryDropdownOpen(false);
-                              setNewPhone("");
-                            }}
-                          >
-                            <div className="option-left">
-                              <span className="country-flag">{c.flag}</span>
-                              <span className="option-name">{c.name}</span>
-                            </div>
-                            <span className="option-code">{c.code}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
+      <AddMemberModal
+        isOpen={addMemberModalOpen}
+        groupId={activeGroupId}
+        existingMembers={groupMembers}
+        onClose={() => setAddMemberModalOpen(false)}
+        onMemberAdded={() => {
+          // Recargar miembros
+          if (activeGroupId) {
+            instance.get(`/groups/${activeGroupId}`).then((res) => {
+              if (res.data.success) {
+                setGroupMembers(res.data.members);
+              }
+            });
+          }
+        }}
+      />
 
-                <span className="sw-modal-label">Número de WhatsApp</span>
-                <div className="sw-modal-input-group">
-                  <div className="sw-modal-input-wrapper">
-                    <span className="sw-modal-input-prefix">
-                      {newCountry.code}
-                    </span>
-                    <input
-                      type="text"
-                      className="sw-modal-input"
-                      placeholder={newCountry.placeholder}
-                      value={newPhone}
-                      onChange={(e) => {
-                        if (modalError) setModalError("");
-                        const clean = e.target.value.replace(/\D/g, "");
-                        if (clean.length <= newCountry.maxLength)
-                          setNewPhone(clean);
-                      }}
-                      required
-                      autoFocus
-                    />
-                  </div>
-                </div>
-
-                <span className="sw-modal-label">
-                  Nombre del Contacto (Opcional)
-                </span>
-                <div className="sw-modal-input-group">
-                  <div className="sw-modal-input-wrapper">
-                    <input
-                      type="text"
-                      className="sw-modal-input"
-                      placeholder="Ej. Juan Pérez"
-                      value={newContactName}
-                      onChange={(e) => setNewContactName(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                {modalError && (
-                  <div className="sw-modal-error">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <circle cx="12" cy="12" r="10" />
-                      <line x1="12" y1="8" x2="12" y2="12" />
-                      <line x1="12" y1="16" x2="12.01" y2="16" />
-                    </svg>
-                    <span>{modalError}</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="sw-modal-footer" style={{ marginTop: "20px" }}>
-                <button
-                  type="button"
-                  className="sw-btn sw-btn-secondary"
-                  onClick={() => {
-                    setModalOpen(false);
-                    setNewPhone("");
-                    setNewContactName("");
-                    setModalError("");
-                  }}
-                  disabled={checkingContact}
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="sw-btn sw-btn-primary"
-                  disabled={
-                    checkingContact ||
-                    newPhone.length < newCountry.maxLength - 2
-                  }
-                >
-                  {checkingContact ? (
-                    <>
-                      <div className="spinner" />
-                      <span>Buscando...</span>
-                    </>
-                  ) : (
-                    <span>Iniciar Chat</span>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── Lightbox para imágenes ───────────────────── */}
-      {lightboxImg && (
-        <div className="sw-lightbox" onClick={() => setLightboxImg(null)}>
-          <button
-            className="sw-lightbox-close"
-            onClick={() => setLightboxImg(null)}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              width="24"
-              height="24"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-          <img
-            src={lightboxImg}
-            alt="Vista completa"
-            className="sw-lightbox-img"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
       {/* ── WhatsApp Manager Modal ──────────────────────── */}
       <WhatsAppManager
         isOpen={whatsAppManagerOpen}
         onClose={() => setWhatsAppManagerOpen(false)}
       />
+
+      {/* Menú contextual de mensajes */}
+      {msgContextMenu && (
+        <>
+          <div
+            style={{ position: "fixed", inset: 0, zIndex: 9998 }}
+            onClick={() => setMsgContextMenu(null)}
+          />
+          <div
+            style={{
+              position: "fixed",
+              left: msgContextMenu.x,
+              top: msgContextMenu.y,
+              background: "rgba(15, 23, 42, 0.98)",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              borderRadius: "12px",
+              padding: "6px",
+              zIndex: 9999,
+              minWidth: "160px",
+              boxShadow: "0 10px 30px rgba(0, 0, 0, 0.5)",
+            }}
+          >
+            <button
+              style={{
+                display: "flex", alignItems: "center", gap: "8px",
+                width: "100%", padding: "8px 12px", border: "none",
+                background: "transparent", color: "#e2e8f0", cursor: "pointer",
+                borderRadius: "8px", fontSize: "13px", textAlign: "left",
+              }}
+              onMouseEnter={(e) => e.target.style.background = "rgba(255,255,255,0.06)"}
+              onMouseLeave={(e) => e.target.style.background = "transparent"}
+              onClick={() => startReply(msgContextMenu.msg, msgContextMenu.isGroup)}
+            >
+              ↩ Responder
+            </button>
+            <button
+              style={{
+                display: "flex", alignItems: "center", gap: "8px",
+                width: "100%", padding: "8px 12px", border: "none",
+                background: "transparent", color: "#e2e8f0", cursor: "pointer",
+                borderRadius: "8px", fontSize: "13px", textAlign: "left",
+              }}
+              onMouseEnter={(e) => e.target.style.background = "rgba(255,255,255,0.06)"}
+              onMouseLeave={(e) => e.target.style.background = "transparent"}
+              onClick={() => startEditMessage(msgContextMenu.msg, msgContextMenu.isGroup)}
+            >
+              ✏️ Editar
+            </button>
+            <button
+              style={{
+                display: "flex", alignItems: "center", gap: "8px",
+                width: "100%", padding: "8px 12px", border: "none",
+                background: "transparent", color: "#ef4444", cursor: "pointer",
+                borderRadius: "8px", fontSize: "13px", textAlign: "left",
+              }}
+              onMouseEnter={(e) => e.target.style.background = "rgba(239,68,68,0.1)"}
+              onMouseLeave={(e) => e.target.style.background = "transparent"}
+              onClick={() => deleteMessage(msgContextMenu.msg, msgContextMenu.isGroup)}
+            >
+              🗑️ Eliminar
+            </button>
+          </div>
+        </>
+      )}
+
+      {toastMsg && (
+        <div className="sw-toast">{toastMsg}</div>
+      )}
     </div>
   );
 }

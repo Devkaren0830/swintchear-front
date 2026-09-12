@@ -1,10 +1,11 @@
 import axios from "axios";
 
-const getBaseUrl = () => "https://swintchear-back.onrender.com/api";
+const getBaseUrl = () => import.meta.env.VITE_API_URL || "http://localhost:4000/api";
 
 const instance = axios.create({
   baseURL: getBaseUrl(),
   withCredentials: true,
+  timeout: 10000,
 });
 
 // Interceptor: Se ejecuta ANTES de cada petición al backend
@@ -34,7 +35,7 @@ instance.interceptors.response.use(
       // Token expirado o inválido: limpiar y redirigir al inicio
       try {
         localStorage.removeItem("sw_token");
-      } catch (e) {
+      } catch {
         /* ignore */
       }
       // Forzar recarga / redirección a home/login

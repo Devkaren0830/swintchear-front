@@ -1,20 +1,11 @@
 import React, { useState, useEffect } from "react";
-import axios from "axios";
 import instance from "../config/axios.js";
 import "./WhatsAppManager.css";
 
-// Cliente propio para las llamadas de admin: envía el token de administrador
-// y NO usa el interceptor de axios.js (evita el redirect en caso de 401).
-const adminApi = axios.create({
-  baseURL: instance.defaults.baseURL,
-});
-
-function WhatsAppManager({ isOpen, onClose, inline, adminToken }) {
+function WhatsAppManager({ isOpen, onClose, inline }) {
   const [status, setStatus] = useState("loading"); // loading, connected, disconnected, waiting_qr
   const [qrCode, setQrCode] = useState(null);
   const [error, setError] = useState("");
-
-  const authHeaders = adminToken ? { Authorization: adminToken } : {};
 
   useEffect(() => {
     if (isOpen) {
@@ -31,13 +22,13 @@ function WhatsAppManager({ isOpen, onClose, inline, adminToken }) {
   const fetchStatus = async () => {
     try {
       setError("");
-      const res = await adminApi.get("/whatsapp-qr", { headers: authHeaders });
+      const res = await instance.get("/me/whatsapp/status");
       setStatus(res.data.status || "disconnected");
       setQrCode(res.data.qr || null);
     } catch (err) {
       console.error("Error fetching WhatsApp status:", err);
       if (err?.response?.status === 401) {
-        setError("Tu sesión de administrador expiró. Cierra y abre el panel de nuevo.");
+        setError("Tu sesión expiró. Inicia sesión de nuevo.");
       } else {
         setError("Error al obtener el estado de WhatsApp.");
       }
@@ -47,7 +38,7 @@ function WhatsAppManager({ isOpen, onClose, inline, adminToken }) {
   const handleLogout = async () => {
     try {
       setStatus("loading");
-      await adminApi.post("/whatsapp-logout", {}, { headers: authHeaders });
+      await instance.post("/me/whatsapp/logout");
       setTimeout(fetchStatus, 2000);
     } catch (err) {
       console.error("Error logging out WhatsApp:", err);
@@ -124,6 +115,30 @@ function WhatsAppManager({ isOpen, onClose, inline, adminToken }) {
               <div style={{ marginTop: "1rem" }}>
                 <button className="sw-btn sw-btn-danger" onClick={handleLogout}>
                   Forzar Reinicio de Sesión
+                </button>
+              </div>
+            </div>
+          )}
+
+          {status === "reconnecting" && (
+            <div className="whatsapp-disconnected">
+              <div className="whatsapp-status-icon warning">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 2v4" />
+                  <path d="M12 18v4" />
+                  <path d="m4.93 4.93 2.83 2.83" />
+                  <path d="m16.24 16.24 2.83 2.83" />
+                  <path d="M2 12h4" />
+                  <path d="M18 12h4" />
+                  <path d="m4.93 19.07 2.83-2.83" />
+                  <path d="m16.24 7.76 2.83-2.83" />
+                </svg>
+              </div>
+              <h3>WhatsApp reconectando</h3>
+              <p>La sesión perdió conexión. El servidor está intentando recuperarla.</p>
+              <div style={{ marginTop: "1rem" }}>
+                <button className="sw-btn sw-btn-danger" onClick={handleLogout}>
+                  Reiniciar Conexión
                 </button>
               </div>
             </div>
