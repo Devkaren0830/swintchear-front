@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import instance from "../config/axios.js";
 import "./WhatsAppManager.css";
 
-function WhatsAppManager({ isOpen, onClose, inline }) {
+function WhatsAppManager({ isOpen, onClose, inline, adminToken = null }) {
   const [status, setStatus] = useState("loading"); // loading, connected, disconnected, waiting_qr
   const [qrCode, setQrCode] = useState(null);
   const [error, setError] = useState("");
@@ -22,7 +22,11 @@ function WhatsAppManager({ isOpen, onClose, inline }) {
   const fetchStatus = async () => {
     try {
       setError("");
-      const res = await instance.get("/me/whatsapp/status");
+      const res = adminToken
+        ? await instance.get("/whatsapp-qr", {
+            headers: { Authorization: adminToken },
+          })
+        : await instance.get("/me/whatsapp/status");
       setStatus(res.data.status || "disconnected");
       setQrCode(res.data.qr || null);
     } catch (err) {
@@ -38,7 +42,15 @@ function WhatsAppManager({ isOpen, onClose, inline }) {
   const handleLogout = async () => {
     try {
       setStatus("loading");
-      await instance.post("/me/whatsapp/logout");
+      if (adminToken) {
+        await instance.post(
+          "/whatsapp-logout",
+          {},
+          { headers: { Authorization: adminToken } },
+        );
+      } else {
+        await instance.post("/me/whatsapp/logout");
+      }
       setTimeout(fetchStatus, 2000);
     } catch (err) {
       console.error("Error logging out WhatsApp:", err);

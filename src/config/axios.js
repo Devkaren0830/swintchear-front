@@ -15,7 +15,7 @@ instance.interceptors.request.use(
     const token = localStorage.getItem("sw_token");
 
     // 2. Si existe el token, se lo agregamos a los headers de la petición
-    if (token) {
+    if (token && !config.headers.Authorization) {
       config.headers.Authorization = token;
     }
 
