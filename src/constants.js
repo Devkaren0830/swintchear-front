@@ -100,4 +100,10 @@ export const countries = [
   },
 ];
 
-export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
+const configuredApiUrl =
+  import.meta.env.VITE_API_URL || "http://localhost:4000/api";
+const normalizedApiUrl = configuredApiUrl.replace(/\/+$/, "");
+
+export const API_URL = normalizedApiUrl.endsWith("/api")
+  ? normalizedApiUrl
+  : `${normalizedApiUrl}/api`;

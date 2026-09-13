@@ -374,6 +374,10 @@ function Header({ phone, onLogout }) {
   // Cargar todos los datos del servidor de forma escalonada (evita 429)
   useEffect(() => {
     if (!phone) return;
+    if (!localStorage.getItem("sw_token")) {
+      setSocketStatus("disconnected");
+      return;
+    }
     let cancelled = false;
 
     const loadAllData = async () => {
@@ -543,6 +547,7 @@ function Header({ phone, onLogout }) {
       handleConnect();
     } else {
       setSocketStatus("connecting");
+      socket.connect();
     }
 
     return () => {

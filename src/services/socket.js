@@ -6,10 +6,10 @@ const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:4000";
 // Obtenemos el token del localStorage
 const getToken = () => localStorage.getItem("sw_token");
 
-// Conectamos una sola vez al cargar la aplicación
+// El socket se conecta después de autenticar al usuario desde Header.
 export const socket = io(SOCKET_URL, {
   transports: ["websocket"],
-  autoConnect: true,
+  autoConnect: false,
   upgrade: false,
   reconnection: true,
   reconnectionAttempts: Infinity,
