@@ -624,6 +624,26 @@
   text-decoration: underline;
 }
 
+.apk-download-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 14px;
+  padding: 10px 16px;
+  border: 1px solid var(--accent-color);
+  border-radius: 10px;
+  background: rgba(52, 211, 153, 0.08);
+  color: var(--accent-color) !important;
+  font-size: 12px;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.apk-download-link:hover {
+  background: rgba(52, 211, 153, 0.16);
+  text-decoration: none !important;
+  transform: translateY(-1px);
+}
+
 /* Error Banner */
 .error-banner {
   background: rgba(239, 68, 68, 0.08);
@@ -877,4 +897,3 @@
 .email-field-wrapper:focus-within .email-icon {
   color: #F59E0B;
 }
-

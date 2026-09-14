@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { API_URL } from "../constants.js";
 import authConfig from "../config/auth.js";
+import { activateSession } from "../services/sessionStore.js";
 
 /**
  * VerificarCodigo — Paso 2
@@ -88,7 +89,10 @@ function VerificarCodigo({
       .then((data) => {
         setIsLoading(false);
         if (data && data.success) {
-          localStorage.setItem("sw_token", data.token);
+          activateSession({
+            phone: `${selectedCountry.code}${phoneNumber}`,
+            token: data.token,
+          });
           onSuccess(data.token);
         } else {
           setError(data?.message || "Código incorrecto.");

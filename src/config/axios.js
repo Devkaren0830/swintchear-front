@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getActiveToken } from "../services/sessionStore.js";
 
 const getBaseUrl = () => {
   const configuredUrl =
@@ -19,10 +20,11 @@ const instance = axios.create({
 // Interceptor: Se ejecuta ANTES de cada petición al backend
 instance.interceptors.request.use(
   (config) => {
-    // 1. Buscamos el token en localStorage (donde lo guardaste al hacer login)
-    const token = localStorage.getItem("sw_token");
+    // OTP es un flujo público: no debe recibir el token de otra cuenta.
+    if (config.skipAuth) return config;
 
-    // 2. Si existe el token, se lo agregamos a los headers de la petición
+    const token = getActiveToken();
+
     if (token && !config.headers.Authorization) {
       config.headers.Authorization = token;
     }

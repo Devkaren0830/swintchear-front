@@ -6,7 +6,9 @@ const authConfig = {
       const payload = { phoneNumber, countryCode };
       if (deliveryMethod) payload.deliveryMethod = deliveryMethod;
       if (email) payload.email = email;
-      const response = await instance.post("/send-otp", payload);
+      const response = await instance.post("/send-otp", payload, {
+        skipAuth: true,
+      });
       return response.data;
     } catch (error) {
       console.error("Error al iniciar sesión:", error);
@@ -16,11 +18,15 @@ const authConfig = {
 
   verifyOTP: async (phoneNumber, countryCode, code) => {
     try {
-      const response = await instance.post("/verify-otp", {
-        phoneNumber,
-        countryCode,
-        code,
-      });
+      const response = await instance.post(
+        "/verify-otp",
+        {
+          phoneNumber,
+          countryCode,
+          code,
+        },
+        { skipAuth: true },
+      );
       return response.data;
     } catch (error) {
       console.error("Error al verificar el código OTP:", error);

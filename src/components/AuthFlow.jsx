@@ -1,23 +1,41 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import "../App.css";
 import Login from "./Login_Swinchear.jsx";
 import VerificarCodigo from "./VerificarCodigo.jsx";
 import authConfig from "../config/auth.js";
 import AdminPanel from "./AdminPanel.jsx";
+import AccountSessions from "./AccountSessions.jsx";
+import {
+  activateSession,
+  getActivePhone,
+  getActiveToken,
+  listSessions,
+  removeSession,
+} from "../services/sessionStore.js";
 
 function AuthFlow() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const addingAccount = searchParams.get("addAccount") === "1";
   const [step, setStep] = useState(1);
   const [phoneNumber, setPhoneNumber] = useState("");
   const [selectedCountry, setSelectedCountry] = useState(null);
   const [deliveryMethod, setDeliveryMethod] = useState("email");
   const [showAdminPanel, setShowAdminPanel] = useState(false);
-  const [checking, setChecking] = useState(true);
+  const [checking, setChecking] = useState(!addingAccount);
+  const [hasSavedSessions, setHasSavedSessions] = useState(
+    () => listSessions().length > 0,
+  );
 
   // Al montar: comprobar si ya hay sesión activa
   useEffect(() => {
-    const token = localStorage.getItem("sw_token");
+    if (addingAccount) {
+      setChecking(false);
+      return;
+    }
+
+    const token = getActiveToken();
     if (!token) {
       setChecking(false);
       return;
@@ -25,14 +43,24 @@ function AuthFlow() {
 
     authConfig
       .me()
-      .then(() => {
+      .then((response) => {
+        if (response?.user?.phone) {
+          activateSession({
+            phone: response.user.phone,
+            token,
+            name: response.user.name,
+          });
+          setHasSavedSessions(true);
+        }
         navigate("/chat");
       })
       .catch(() => {
-        localStorage.removeItem("sw_token");
+        const activePhone = getActivePhone();
+        if (activePhone) removeSession(activePhone);
+        else localStorage.removeItem("sw_token");
         setChecking(false);
       });
-  }, [navigate]);
+  }, [addingAccount, navigate]);
 
   // Login → VerificarCodigo
   const handleOtpSent = ({ phoneNumber, selectedCountry, deliveryMethod: method }) => {
@@ -45,6 +73,16 @@ function AuthFlow() {
   // VerificarCodigo → Inicio
   const handleVerified = () => {
     navigate("/chat");
+  };
+
+  const handleSessionSwitch = (session) => {
+    activateSession(session);
+    navigate("/chat", { replace: true });
+  };
+
+  const handleAddAccount = () => {
+    setStep(1);
+    navigate("/?addAccount=1", { replace: true });
   };
 
   // steps 1 y 2 → layout centrado con tarjeta
@@ -102,6 +140,18 @@ function AuthFlow() {
       </header>
 
       <div className="glass-card">
+        {(hasSavedSessions || addingAccount) && (
+          <AccountSessions
+            embedded
+            currentPhone={getActivePhone()}
+            onAdd={handleAddAccount}
+            onSwitch={handleSessionSwitch}
+            onLogout={(session) => {
+              removeSession(session.phone);
+              setHasSavedSessions(listSessions().length > 0);
+            }}
+          />
+        )}
         {step === 1 && <Login onSuccess={handleOtpSent} />}
 
         {step === 2 && (
@@ -128,6 +178,9 @@ function AuthFlow() {
             Acceso Administrador
           </a>
         </div>
+        <a className="apk-download-link" href="/switchear-debug.apk" download>
+          Descargar aplicación Android
+        </a>
       </footer>
 
       {/* Admin Panel Modal */}

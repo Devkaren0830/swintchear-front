@@ -2,41 +2,82 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import Header from "./Header.jsx";
 import authConfig from "../config/auth.js";
+import { socket } from "../services/socket.js";
+import {
+  activateSession,
+  clearLegacyToken,
+  getActivePhone,
+  getActiveToken,
+  removeSession,
+} from "../services/sessionStore.js";
 
 function Inicio() {
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [sessionVersion, setSessionVersion] = useState(0);
   const navigate = useNavigate();
 
   useEffect(() => {
-    const token = localStorage.getItem("sw_token");
+    const token = getActiveToken();
     if (!token) {
       navigate("/");
       return;
     }
+    // El socket autentica su identidad durante el handshake. Al cambiar de
+    // cuenta se renueva ese handshake, sin tocar la conexión de WhatsApp.
+    socket.disconnect();
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+
     authConfig
       .me()
       .then((res) => {
+        if (cancelled) return;
         const userPhone = res?.user?.phone;
         if (!userPhone) {
           throw new Error("La sesión no contiene un número de usuario válido");
         }
+        activateSession({
+          phone: userPhone,
+          token,
+          name: res?.user?.name,
+        });
         setPhone(userPhone);
       })
       .catch((requestError) => {
+        if (cancelled) return;
         console.error("No se pudo cargar la sesión del chat:", requestError);
-        localStorage.removeItem("sw_token");
+        const activePhone = getActivePhone();
+        if (activePhone) removeSession(activePhone);
+        else clearLegacyToken();
         setError("No se pudo validar tu sesión. Vuelve a iniciar sesión.");
       })
       .finally(() => {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       });
-  }, [navigate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate, sessionVersion]);
 
-  const handleLogout = () => {
-    localStorage.removeItem("sw_token");
+  const handleLogout = (session = { phone }) => {
+    removeSession(session.phone);
+    if (session.phone !== phone) return;
+    socket.disconnect();
     navigate("/");
+  };
+
+  const handleSwitchSession = (session) => {
+    activateSession(session);
+    setPhone("");
+    setLoading(true);
+    setSessionVersion((version) => version + 1);
+  };
+
+  const handleAddSession = () => {
+    navigate("/?addAccount=1");
   };
 
   if (loading) {
@@ -64,7 +105,14 @@ function Inicio() {
     );
   }
 
-  return <Header phone={phone} onLogout={handleLogout} />;
+  return (
+    <Header
+      phone={phone}
+      onLogout={handleLogout}
+      onSwitchSession={handleSwitchSession}
+      onAddSession={handleAddSession}
+    />
+  );
 }
 
 export default Inicio;

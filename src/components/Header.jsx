@@ -16,6 +16,7 @@ import GroupInfoPanel from "./chat/GroupInfoPanel.jsx";
 import AddMemberModal from "./chat/AddMemberModal.jsx";
 import MessageBubble from "./chat/MessageBubble.jsx";
 import GroupMessageBubble from "./chat/GroupMessageBubble.jsx";
+import AccountSessions from "./AccountSessions.jsx";
 
 const AVATAR_COLORS = [
   ["#10b981", "#059669"],
@@ -99,6 +100,16 @@ const NOTIFICATION_DEFAULTS = {
 
 const NOTIFICATION_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+const readLocalData = (key, fallback) => {
+  try {
+    const value = localStorage.getItem(key);
+    return value ? JSON.parse(value) : fallback;
+  } catch (error) {
+    console.warn(`No se pudo leer ${key} del almacenamiento local:`, error);
+    return fallback;
+  }
+};
+
 /* ── Respuestas rápidas por Workspace ──────────────────────────────────────────────── */
 const QUICK_REPLIES = {
   personal: [
@@ -150,12 +161,13 @@ const QUICK_REPLIES = {
 };
 
 /* ── Componente ────────────────────────────────────────────────────────── */
-function Header({ phone, onLogout }) {
+function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const [contacts, setContacts] = useState([]);
   const [search, setSearch] = useState("");
   const [conversationFilter, setConversationFilter] = useState("all");
   const [activeId, setActiveId] = useState(null); // teléfono del contacto activo
   const [messages, setMessages] = useState({}); // { contactPhone: [{from,text,time,id}] }
+  const localDataLoadedRef = useRef(false);
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
   const [editing, setEditing] = useState(false); // chat activo está editando
@@ -184,6 +196,7 @@ function Header({ phone, onLogout }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [whatsAppManagerOpen, setWhatsAppManagerOpen] = useState(false);
+  const [accountSessionsOpen, setAccountSessionsOpen] = useState(false);
   const [newPhone, setNewPhone] = useState("");
   const [newCountry, setNewCountry] = useState(countries[0]);
   const [modalError, setModalError] = useState("");
@@ -258,11 +271,35 @@ function Header({ phone, onLogout }) {
   // Estado para sidebar móvil
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [theme, setTheme] = useState(() => localStorage.getItem("sw_theme") || "dark");
+  const [fontScale, setFontScale] = useState(() => Number(localStorage.getItem("sw_font_scale")) || 1);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("sw_theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (!phone) return;
+    const storageKey = phone.replace(/[^\d+]/g, "_");
+    const savedContacts = readLocalData(`sw_contacts_${storageKey}`, []);
+    const savedMessages = readLocalData(`sw_messages_${storageKey}`, {});
+    setContacts(savedContacts);
+    setMessages(savedMessages);
+    localDataLoadedRef.current = true;
+  }, [phone]);
+
+  useEffect(() => {
+    if (!phone || !localDataLoadedRef.current) return;
+    const storageKey = phone.replace(/[^\d+]/g, "_");
+    localStorage.setItem(`sw_contacts_${storageKey}`, JSON.stringify(contacts));
+    localStorage.setItem(`sw_messages_${storageKey}`, JSON.stringify(messages));
+  }, [phone, contacts, messages]);
+
+  useEffect(() => {
+    const safeScale = Math.min(1.25, Math.max(0.8, fontScale));
+    document.documentElement.style.setProperty("--sw-font-scale", String(safeScale));
+    localStorage.setItem("sw_font_scale", String(safeScale));
+  }, [fontScale]);
 
   // Perfil del usuario
   const [userProfilePic, setUserProfilePic] = useState(null);
@@ -419,7 +456,28 @@ function Header({ phone, onLogout }) {
               : "",
             workspace: c.workspace || "personal",
           }));
-          setContacts(list);
+          const savedContacts = readLocalData(
+            `sw_contacts_${phone.replace(/[^\d+]/g, "_")}`,
+            [],
+          );
+          const mergedContacts = list.map((contact) => {
+            const saved = savedContacts.find((item) => item.phone === contact.phone);
+            if (!saved) return contact;
+            return {
+              ...saved,
+              ...contact,
+              name: contact.name === contact.phone && saved.name !== saved.phone
+                ? saved.name
+                : contact.name,
+              lastMsg: contact.lastMsg || saved.lastMsg,
+              lastMessageAt: contact.lastMessageAt || saved.lastMessageAt,
+            };
+          });
+          const serverPhones = new Set(list.map((contact) => contact.phone));
+          setContacts([
+            ...mergedContacts,
+            ...savedContacts.filter((contact) => !serverPhones.has(contact.phone)),
+          ]);
         }
       } catch (err) {
         console.error("Error al obtener contactos:", err);
@@ -984,10 +1042,17 @@ function Header({ phone, onLogout }) {
         setHasMoreMessages(hasMore);
       } else {
         // Carga inicial → REEMPLAZA
-        setMessages((prev) => ({
-          ...prev,
-          [receiverPhone]: history,
-        }));
+        setMessages((prev) => {
+          const localHistory = prev[receiverPhone] || [];
+          const serverIds = new Set(history.map((message) => message.id));
+          return {
+            ...prev,
+            [receiverPhone]: [
+              ...localHistory.filter((message) => !serverIds.has(message.id)),
+              ...history,
+            ],
+          };
+        });
         setHasMoreMessages(hasMore);
       }
 
@@ -2470,12 +2535,6 @@ function Header({ phone, onLogout }) {
     return (bytes / (1024 * 1024)).toFixed(1) + " MB";
   };
 
-  /* Cerrar sesión — elimina el token */
-  const handleLogout = () => {
-    localStorage.removeItem("sw_token");
-    onLogout();
-  };
-
   const handleSaveContactToSession = () => {
     if (!activeContact) return;
 
@@ -3102,12 +3161,12 @@ function Header({ phone, onLogout }) {
             <div
               className="sw-menu-container"
               ref={menuRef}
-              onMouseEnter={() => setMenuOpen(true)}
             >
               <button
                 className="sw-icon-btn"
                 title="Menú"
                 type="button"
+                onClick={() => setMenuOpen((open) => !open)}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
               >
@@ -3312,7 +3371,7 @@ function Header({ phone, onLogout }) {
             </span>
           </div>
             </div>
-            <div className="sw-settings-actions">
+                <div className="sw-settings-actions">
               <button type="button" className="sw-settings-action" onClick={() => { setSettingsOpen(false); setWhatsAppManagerOpen(true); }}>
                 <span className="sw-settings-action-icon">◉</span>
                 <span><strong>WhatsApp</strong><small>Gestionar conexión</small></span>
@@ -3322,9 +3381,23 @@ function Header({ phone, onLogout }) {
                 <span><strong>Notificaciones</strong><small>Horarios y alertas</small></span>
               </button>
             </div>
+            <div className="sw-font-size-control">
+              <div>
+                <strong>Tamaño de letra</strong>
+                <small>Ajusta los mensajes y controles</small>
+              </div>
+              <div className="sw-font-size-buttons" role="group" aria-label="Tamaño de letra">
+                <button type="button" onClick={() => setFontScale((value) => Math.max(0.8, value - 0.1))} aria-label="Reducir letra">A−</button>
+                <span>{Math.round(fontScale * 100)}%</span>
+                <button type="button" onClick={() => setFontScale((value) => Math.min(1.25, value + 0.1))} aria-label="Aumentar letra">A+</button>
+              </div>
+            </div>
           <button
             className="sw-settings-logout"
-            onClick={handleLogout}
+            onClick={() => {
+              setSettingsOpen(false);
+              setAccountSessionsOpen(true);
+            }}
             type="button"
           >
             <svg
@@ -3339,7 +3412,10 @@ function Header({ phone, onLogout }) {
               <polyline points="16 17 21 12 16 7" />
               <line x1="21" y1="12" x2="9" y2="12" />
             </svg>
-            <span>Cerrar sesión</span>
+            <span>
+              <strong>Gestionar cuentas de Switchear</strong>
+              <small>Cambiar, agregar o cerrar una sesión</small>
+            </span>
           </button>
           </div>
         )}
@@ -5098,6 +5174,22 @@ function Header({ phone, onLogout }) {
         isOpen={whatsAppManagerOpen}
         onClose={() => setWhatsAppManagerOpen(false)}
       />
+
+      {accountSessionsOpen && (
+        <AccountSessions
+          currentPhone={phone}
+          onClose={() => setAccountSessionsOpen(false)}
+          onAdd={() => {
+            setAccountSessionsOpen(false);
+            onAddSession();
+          }}
+          onSwitch={(session) => {
+            setAccountSessionsOpen(false);
+            onSwitchSession(session);
+          }}
+          onLogout={onLogout}
+        />
+      )}
 
       {/* Menú contextual de mensajes */}
       {msgContextMenu && (

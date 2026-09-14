@@ -7,9 +7,12 @@
   display: flex;
   width: 100vw;
   height: 100vh;
+  box-sizing: border-box;
   background: var(--bg-primary, #0a0f1e);
   overflow: hidden;
   animation: fadeInUp 0.5s ease both;
+  padding-block: max(env(safe-area-inset-top), 16px) max(env(safe-area-inset-bottom), 12px);
+  zoom: var(--sw-font-scale, 1);
 }
 
 /* ── Sidebar ──────────────────────────────────── */
@@ -1517,6 +1520,20 @@
   height: 15px;
 }
 
+.sw-settings-logout span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+}
+
+.sw-settings-logout small {
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
 .sw-sidebar {
   width: min(360px, 30vw);
   min-width: 312px;
@@ -1908,8 +1925,9 @@
 .sw-app {
   position: fixed;
   inset: 0;
-  width: auto;
-  height: 100dvh;
+  width: 100vw;
+  height: calc(100dvh / var(--sw-font-scale, 1));
+  overflow: auto;
 }
 
 .sw-chat-window {
@@ -3396,14 +3414,14 @@
     position: fixed;
     inset: 0;
     width: 100%;
-    height: 100dvh;
+    height: calc(100dvh / var(--sw-font-scale, 1));
     min-height: 0;
-    padding: 0;
+    padding-block: max(env(safe-area-inset-top), 16px) max(env(safe-area-inset-bottom), 12px);
   }
 
   .sw-sidebar {
     position: fixed;
-    inset: 0 auto 0 0;
+    inset: max(env(safe-area-inset-top), 16px) auto max(env(safe-area-inset-bottom), 12px) 0;
     width: min(100%, 390px);
     min-width: 0;
     max-width: 100%;
@@ -4119,7 +4137,56 @@
 }
 
 .sw-group-bubble-text {
-  font-size: 14px;
+  font-size: calc(14px * var(--sw-font-scale, 1));
+}
+
+.sw-font-size-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 14px;
+  color: #e2e8f0;
+}
+
+.sw-font-size-control strong,
+.sw-font-size-control small {
+  display: block;
+}
+
+.sw-font-size-control small {
+  margin-top: 4px;
+  color: #94a3b8;
+}
+
+.sw-font-size-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-font-size-buttons button {
+  min-width: 34px;
+  height: 32px;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  border-radius: 8px;
+  background: rgba(52, 211, 153, 0.1);
+  color: #6ee7b7;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.sw-font-size-buttons span {
+  min-width: 42px;
+  text-align: center;
+  color: #cbd5e1;
+}
+
+.sw-group-bubble-text {
+  font-size: calc(14px * var(--sw-font-scale, 1));
   color: #f1f5f9;
   line-height: 1.5;
   word-break: break-word;

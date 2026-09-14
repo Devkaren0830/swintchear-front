@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import instance from "../config/axios.js";
 import "./WhatsAppManager.css";
 
@@ -6,18 +6,6 @@ function WhatsAppManager({ isOpen, onClose, inline, adminToken = null }) {
   const [status, setStatus] = useState("loading"); // loading, connected, disconnected, waiting_qr
   const [qrCode, setQrCode] = useState(null);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (isOpen) {
-      fetchStatus();
-      // Poll status every 5 seconds if not connected
-      const interval = setInterval(() => {
-        fetchStatus();
-      }, 5000);
-      return () => clearInterval(interval);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
 
   const fetchStatus = async () => {
     try {
@@ -31,13 +19,38 @@ function WhatsAppManager({ isOpen, onClose, inline, adminToken = null }) {
       setQrCode(res.data.qr || null);
     } catch (err) {
       console.error("Error fetching WhatsApp status:", err);
-      if (err?.response?.status === 401) {
+      const responseData = err?.response?.data;
+      if (responseData?.status === "phone_mismatch") {
+        setStatus("phone_mismatch");
+        setQrCode(null);
+        setError(
+          responseData.error ||
+            "El número vinculado por QR no coincide con el teléfono de tu cuenta.",
+        );
+      } else if (err?.response?.status === 401) {
         setError("Tu sesión expiró. Inicia sesión de nuevo.");
+      } else if (responseData?.error || responseData?.message) {
+        setError(responseData.error || responseData.message);
       } else {
         setError("Error al obtener el estado de WhatsApp.");
       }
     }
   };
+
+  useEffect(() => {
+    if (isOpen) {
+      const initialFetch = setTimeout(fetchStatus, 0);
+      // Poll status every 5 seconds if not connected
+      const interval = setInterval(() => {
+        fetchStatus();
+      }, 5000);
+      return () => {
+        clearTimeout(initialFetch);
+        clearInterval(interval);
+      };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   const handleLogout = async () => {
     try {
@@ -99,6 +112,10 @@ function WhatsAppManager({ isOpen, onClose, inline, adminToken = null }) {
           {status === "waiting_qr" && qrCode && (
             <div className="whatsapp-qr-section">
               <h3>Escanea el código QR</h3>
+              <p>
+                Importante: vincula el WhatsApp del mismo número de teléfono
+                que usas en tu cuenta de Switchear.
+              </p>
               <p>1. Abre WhatsApp en tu teléfono.</p>
               <p>2. Toca Menú o Configuración y selecciona Dispositivos vinculados.</p>
               <p>3. Apunta tu teléfono a esta pantalla para capturar el código.</p>
@@ -110,6 +127,27 @@ function WhatsAppManager({ isOpen, onClose, inline, adminToken = null }) {
                   Reiniciar Conexión
                 </button>
               </div>
+            </div>
+          )}
+
+          {status === "phone_mismatch" && (
+            <div className="whatsapp-disconnected">
+              <div className="whatsapp-status-icon warning">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                  <line x1="12" y1="9" x2="12" y2="13"></line>
+                  <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+              </div>
+              <h3>Número de WhatsApp no válido</h3>
+              <p>
+                El QR se vinculó a un número distinto al teléfono autenticado.
+                Las credenciales fueron eliminadas por seguridad. Escanea un
+                nuevo QR con el número correcto.
+              </p>
+              <button className="sw-btn sw-btn-danger" onClick={handleLogout}>
+                Intentar de nuevo
+              </button>
             </div>
           )}
 
