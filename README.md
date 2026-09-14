@@ -25,9 +25,33 @@ npm install
 npm run dev
 ```
 
-Configura `VITE_API_URL` con la URL base del backend y `VITE_SOCKET_URL` con la
-URL del servidor Socket.IO. En producción, ambas variables deben apuntar al
-backend público; no deben contener credenciales.
+Vite selecciona automáticamente las URLs según el modo:
+
+- `npm run dev` usa [.env.development](./.env.development) y apunta a
+  `http://localhost:4000`.
+- `npm run build:prod` usa [.env.production](./.env.production) y apunta al backend
+  público de Render.
+
+Si cambias de entorno, no necesitas modificar el código; solo ejecuta el
+comando correspondiente. Estas variables no deben contener credenciales.
+
+### Aplicaciones separadas
+
+Para generar las aplicaciones Android separadas:
+
+```bash
+# Desarrollo: com.switchear.dev, usa localhost
+npm run android:dev
+
+# Producción: com.switchear.app, usa Render
+npm run android:prod
+```
+
+La aplicación de desarrollo y la de producción tienen identificadores Android
+distintos, por lo que pueden instalarse simultáneamente. El APK de desarrollo
+se genera con `assembleDevelopmentDebug`. La variante de producción usa
+`assembleProductionRelease` y debe firmarse con el keystore real antes de
+distribuirla.
 
 ## Generar la aplicación Android
 

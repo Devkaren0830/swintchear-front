@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import "../App.css";
 import Login from "./Login_Swinchear.jsx";
 import VerificarCodigo from "./VerificarCodigo.jsx";
@@ -15,6 +16,7 @@ import {
 } from "../services/sessionStore.js";
 
 function AuthFlow() {
+  const isNativeApp = Capacitor.isNativePlatform();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const addingAccount = searchParams.get("addAccount") === "1";
@@ -178,9 +180,11 @@ function AuthFlow() {
             Acceso Administrador
           </a>
         </div>
-        <a className="apk-download-link" href="/switchear-debug.apk" download>
-          Descargar aplicación Android
-        </a>
+        {!isNativeApp && (
+          <a className="apk-download-link" href="/switchear-debug.apk" download>
+            Descargar aplicación Android
+          </a>
+        )}
       </footer>
 
       {/* Admin Panel Modal */}

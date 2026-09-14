@@ -2,6 +2,9 @@
 
 # Built application files
 *.apk
+keystore.properties
+*.keystore
+*.jks
 *.aar
 *.ap_
 *.aab
