@@ -16,7 +16,11 @@ import {
 } from "../services/sessionStore.js";
 
 function AuthFlow() {
-  const isNativeApp = Capacitor.isNativePlatform();
+  const isNativeApp =
+    Capacitor.isNativePlatform()
+    || Capacitor.getPlatform() !== "web"
+    || window.location.protocol === "capacitor:"
+    || window.location.protocol === "file:";
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const addingAccount = searchParams.get("addAccount") === "1";
