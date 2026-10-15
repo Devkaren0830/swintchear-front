@@ -1,6 +1,6 @@
 {
-  "appId": "com.switchear.app",
-  "appName": "Switchear",
+  "appId": "com.switchear.dev",
+  "appName": "Switchear Dev",
   "webDir": "dist",
   "plugins": {
     "Keyboard": {

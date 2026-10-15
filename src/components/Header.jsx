@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useCallback, useState, useRef, useEffect } from "react";
 import "./Header.css";
 import { socket } from "../services/socket.js";
 import instance from "../config/axios.js";
@@ -17,6 +17,76 @@ import AddMemberModal from "./chat/AddMemberModal.jsx";
 import MessageBubble from "./chat/MessageBubble.jsx";
 import GroupMessageBubble from "./chat/GroupMessageBubble.jsx";
 import AccountSessions from "./AccountSessions.jsx";
+import SecuritySettings from "./SecuritySettings.jsx";
+import {
+  formatMessageDate,
+  formatMessageTime,
+  getMessageDateKey,
+  mergeMessageLists,
+  sortMessagesChronologically,
+} from "../utils/messageTimeline.js";
+
+const parseStoredMessageField = (value) => {
+  if (typeof value !== "string") return value ?? null;
+  try {
+    return JSON.parse(value);
+  } catch (error) {
+    console.error("No se pudo interpretar un campo multimedia guardado:", error);
+    return null;
+  }
+};
+
+const mapUnreadMessage = (message, userPhone) => {
+  const createdAtDate = message.created_at ? new Date(message.created_at) : null;
+  const createdAt =
+    createdAtDate && !Number.isNaN(createdAtDate.getTime())
+      ? createdAtDate.toISOString()
+      : null;
+
+  return {
+    id: message.id,
+    senderPhone: message.sender_phone,
+    receiverPhone: message.receiver_phone,
+    from: message.sender_phone === userPhone ? "me" : "them",
+    text: message.text,
+    type: message.type || "text",
+    audio: message.audio ?? null,
+    images: parseStoredMessageField(message.images),
+    videos: parseStoredMessageField(message.videos),
+    files: parseStoredMessageField(message.files),
+    isRead: message.is_read === true || Number(message.is_read) === 1,
+    whatsappMessageId: message.whatsapp_message_id ?? null,
+    whatsappDeliveryStatus: message.whatsapp_delivery_status ?? "not_required",
+    whatsappDeliveryError: message.whatsapp_delivery_error ?? null,
+    editedAt: message.edited_at ? new Date(message.edited_at).toISOString() : null,
+    replyToId: message.reply_to_id ?? null,
+    time: formatMessageTime({ createdAt }),
+    createdAt,
+  };
+};
+
+const mapContactRow = (contact, userPhone) => ({
+  id: contact.phone,
+  name: contact.phone === userPhone
+    ? `${contact.name || contact.phone} (Yo)`
+    : (contact.name || contact.phone),
+  phone: contact.phone,
+  avatar: (contact.name || "U").substring(0, 2).toUpperCase(),
+  status: "offline",
+  unread: contact.unread_count || 0,
+  lastMsg: contact.last_message || "",
+  lastMessageAt: contact.last_message_time || null,
+  lastMsgFrom: contact.last_message_sender === userPhone ? "me" : "them",
+  lastMsgRead: !!contact.last_message_read,
+  lastMsgId: contact.last_message_id || null,
+  time: contact.last_message_time
+    ? new Date(contact.last_message_time).toLocaleTimeString("es-CO", {
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+    : "",
+  workspace: contact.workspace || "personal",
+});
 
 const AVATAR_COLORS = [
   ["#10b981", "#059669"],
@@ -96,6 +166,40 @@ const NOTIFICATION_DEFAULTS = {
     startTime: "12:00",
     endTime: "23:00",
   },
+};
+
+const isWithinNotificationSchedule = (settings, date = new Date()) => {
+  if (!settings.enabled) return false;
+
+  const timeZone = settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const dayIndex = weekdays.indexOf(values.weekday.toLowerCase());
+  const day = weekdays[dayIndex];
+  const previousDay = weekdays[(dayIndex + 6) % weekdays.length];
+  const nowMinutes = Number(values.hour) * 60 + Number(values.minute);
+  const startMinutes = Number(settings.startTime.slice(0, 2)) * 60
+    + Number(settings.startTime.slice(3, 5));
+  const endMinutes = Number(settings.endTime.slice(0, 2)) * 60
+    + Number(settings.endTime.slice(3, 5));
+  const selectedDays = settings.days || [];
+
+  if (startMinutes > endMinutes) {
+    return nowMinutes >= startMinutes
+      ? selectedDays.includes(day)
+      : nowMinutes <= endMinutes && selectedDays.includes(previousDay);
+  }
+
+  return selectedDays.includes(day)
+    && nowMinutes >= startMinutes
+    && nowMinutes <= endMinutes;
 };
 
 const NOTIFICATION_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -187,6 +291,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const onlineUsersRef = useRef([]); // lista actual de usuarios en línea
   const activeIdRef = useRef(null); // ref para activeId (evita race condition en listeners)
   const activeGroupIdRef = useRef(null); // ref para activeGroupId (evita race condition en listeners)
+  const lastConnectedPhoneRef = useRef(null);
 
   // Estados para switcher de workspaces
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
@@ -213,7 +318,9 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const [notificationSettings, setNotificationSettings] = useState({});
   const [savingNotificationSettings, setSavingNotificationSettings] =
     useState(false);
+  const [notificationSettingsError, setNotificationSettingsError] = useState("");
   const [notificationsPanelOpen, setNotificationsPanelOpen] = useState(false);
+  const [returnToSettings, setReturnToSettings] = useState(false);
   const [userLastSeen, setUserLastSeen] = useState({}); // { contactPhone: lastSeenDate }
   const [readMessages, setReadMessages] = useState(new Set()); // IDs de mensajes leídos
   const [newMessageIds, setNewMessageIds] = useState(new Set()); // Mensajes recién recibidos
@@ -271,8 +378,16 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   // Estado para sidebar móvil
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [theme, setTheme] = useState(() => localStorage.getItem("sw_theme") || "dark");
-  const [fontScale, setFontScale] = useState(() => Number(localStorage.getItem("sw_font_scale")) || 1);
+  const [fontScale, setFontScale] = useState(() => {
+    const savedScale = localStorage.getItem("sw_font_scale_v2");
+    if (savedScale !== null) {
+      const parsedScale = Number(savedScale);
+      return Number.isFinite(parsedScale) ? parsedScale : 1.2;
+    }
 
+    const previousScale = Number(localStorage.getItem("sw_font_scale"));
+    return previousScale && previousScale !== 1 ? previousScale : 1.2;
+  });
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("sw_theme", theme);
@@ -296,9 +411,9 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   }, [phone, contacts, messages]);
 
   useEffect(() => {
-    const safeScale = Math.min(1.25, Math.max(0.8, fontScale));
+    const safeScale = Math.min(1.3, Math.max(0.9, fontScale));
     document.documentElement.style.setProperty("--sw-font-scale", String(safeScale));
-    localStorage.setItem("sw_font_scale", String(safeScale));
+    localStorage.setItem("sw_font_scale_v2", String(safeScale));
   }, [fontScale]);
 
   // Perfil del usuario
@@ -307,12 +422,12 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
   // Respuestas rápidas
   const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
-  const quickRepliesRef = useRef(null);
   const [dbReplies, setDbReplies] = useState([]);
   const [newReplyText, setNewReplyText] = useState("");
   const [newReplyEmoji, setNewReplyEmoji] = useState("💬");
   const [newReplyScope, setNewReplyScope] = useState("current"); // 'current' | 'general'
   const [addingReply, setAddingReply] = useState(false);
+  const [savingReply, setSavingReply] = useState(false);
 
   // Estado para menú contextual (click derecho)
   const [contextMenu, setContextMenu] = useState(null);
@@ -371,12 +486,6 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       ) {
         setContextMenu(null);
       }
-      if (
-        quickRepliesRef.current &&
-        !quickRepliesRef.current.contains(event.target)
-      ) {
-        setQuickRepliesOpen(false);
-      }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
@@ -387,6 +496,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       if (event.key === "Escape") {
         setMenuOpen(false);
         setSettingsOpen(false);
+        setQuickRepliesOpen(false);
       }
     };
     document.addEventListener("keydown", handleEscape);
@@ -407,6 +517,66 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       setCurrentWorkspace(savedWorkspace);
     }
   }, []);
+
+  const syncUnreadMessages = useCallback(async () => {
+    const response = await instance.get("/messages/unread");
+    if (!response.data?.success || !Array.isArray(response.data.messages)) {
+      throw new Error("El servidor no devolvió los mensajes pendientes.");
+    }
+
+    const messagesByContact = response.data.messages.reduce((grouped, row) => {
+      if (!row.sender_phone || !row.id) {
+        console.error("Se omitió un mensaje pendiente con datos incompletos:", row);
+        return grouped;
+      }
+      const contactPhone =
+        row.sender_phone === phone ? row.receiver_phone : row.sender_phone;
+      if (!contactPhone) {
+        console.error("Se omitió un mensaje pendiente sin contacto:", row);
+        return grouped;
+      }
+      (grouped[contactPhone] ||= []).push(mapUnreadMessage(row, phone));
+      return grouped;
+    }, {});
+
+    setMessages((previous) => {
+      const next = { ...previous };
+      Object.entries(messagesByContact).forEach(([contactPhone, history]) => {
+        next[contactPhone] = mergeMessageLists(
+          previous[contactPhone] || [],
+          history,
+        );
+      });
+      return next;
+    });
+  }, [phone]);
+
+  const refreshContactsFromServer = useCallback(async () => {
+    const response = await instance.get("/contacts");
+    if (!response.data?.success || !Array.isArray(response.data.contacts)) {
+      throw new Error("El servidor no devolvió la lista de conversaciones.");
+    }
+
+    const serverContacts = response.data.contacts.map((contact) =>
+      mapContactRow(contact, phone),
+    );
+    const serverPhones = new Set(serverContacts.map((contact) => contact.phone));
+    setContacts((previous) => [
+      ...serverContacts.map((contact) => {
+        const stored = previous.find((item) => item.phone === contact.phone);
+        if (!stored) return contact;
+        return {
+          ...stored,
+          ...contact,
+          name:
+            contact.name === contact.phone && stored.name !== stored.phone
+              ? stored.name
+              : contact.name,
+        };
+      }),
+      ...previous.filter((contact) => !serverPhones.has(contact.phone)),
+    ]);
+  }, [phone]);
 
   // Cargar todos los datos del servidor de forma escalonada (evita 429)
   useEffect(() => {
@@ -437,25 +607,9 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         // 2. Contactos
         const contactsRes = await instance.get("/contacts");
         if (!cancelled && contactsRes.data?.success) {
-          const list = contactsRes.data.contacts.map((c) => ({
-            id: c.phone,
-            name: c.phone === phone
-              ? `${c.name || c.phone} (Yo)`
-              : (c.name || c.phone),
-            phone: c.phone,
-            avatar: (c.name || "U").substring(0, 2).toUpperCase(),
-            status: "offline",
-            unread: c.unread_count || 0,
-            lastMsg: c.last_message || "",
-            lastMessageAt: c.last_message_time || null,
-            lastMsgFrom: c.last_message_sender === phone ? "me" : "them",
-            lastMsgRead: !!c.last_message_read,
-            lastMsgId: c.last_message_id || null,
-            time: c.last_message_time
-              ? new Date(c.last_message_time).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })
-              : "",
-            workspace: c.workspace || "personal",
-          }));
+          const list = contactsRes.data.contacts.map((contact) =>
+            mapContactRow(contact, phone),
+          );
           const savedContacts = readLocalData(
             `sw_contacts_${phone.replace(/[^\d+]/g, "_")}`,
             [],
@@ -487,6 +641,15 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       if (cancelled) return;
 
       try {
+        await syncUnreadMessages();
+      } catch (err) {
+        console.error("Error al sincronizar mensajes recibidos sin conexión:", err);
+      }
+
+      await delay(150);
+      if (cancelled) return;
+
+      try {
         // 3. Respuestas rápidas
         const repliesRes = await instance.get("/quick-replies");
         if (!cancelled && repliesRes.data?.success) setDbReplies(repliesRes.data.quickReplies);
@@ -501,10 +664,37 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         // 4. Configuración de notificaciones
         const notifRes = await instance.get("/notification-settings");
         if (!cancelled && notifRes.data?.success) {
-          setNotificationSettings((prev) => ({
-            ...prev,
-            ...notifRes.data.notificationSettings,
-          }));
+          const savedSettings = notifRes.data.notificationSettings || {};
+          const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          const hydratedSettings = Object.fromEntries(
+            Object.entries(NOTIFICATION_DEFAULTS).map(([workspace, defaults]) => [
+              workspace,
+              {
+                ...defaults,
+                ...savedSettings[workspace],
+                timeZone: savedSettings[workspace]?.timeZone || timeZone,
+              },
+            ]),
+          );
+          setNotificationSettings(hydratedSettings);
+
+          await Promise.all(
+            Object.entries(hydratedSettings)
+              .filter(([workspace]) => !savedSettings[workspace]?.timeZone)
+              .map(async ([workspace, settings]) => {
+                try {
+                  await instance.post("/notification-settings", {
+                    workspace,
+                    ...settings,
+                  });
+                } catch (error) {
+                  console.error(
+                    `No se pudo sincronizar la zona horaria de notificaciones (${workspace}):`,
+                    error.response?.data?.message || error.message,
+                  );
+                }
+              }),
+          );
         }
       } catch (err) {
         console.error("Error al cargar la configuración de notificaciones:", err);
@@ -543,76 +733,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     loadAllData();
 
     return () => { cancelled = true; };
-  }, [phone]);
-
-  // Informar al servidor qué conversación está visible para respetar la
-  // preferencia de no duplicar mensajes ausentes por WhatsApp.
-  useEffect(() => {
-    if (!phone || !socket.connected) return;
-
-    if (activeId) {
-      socket.emit("chat_open", { contactPhone: activeId });
-    } else {
-      socket.emit("chat_closed");
-    }
-  }, [phone, activeId]);
-
-  // Cleanup de timeouts de typing al desmontar
-  useEffect(() => {
-    return () => {
-      Object.values(typingUserTimeoutsRef.current).forEach((timeout) => {
-        clearTimeout(timeout);
-      });
-      typingUserTimeoutsRef.current = {};
-    };
-  }, []);
-
-  const activeContact = contacts.find((c) => c.phone === activeId) ?? null;
-  const activeIdx = contacts.findIndex((c) => c.phone === activeId);
-  const avatarColors =
-    activeIdx >= 0
-      ? AVATAR_COLORS[activeIdx % AVATAR_COLORS.length]
-      : ["#10b981", "#059669"];
-
-  const currentMsgs = activeId ? (messages[activeId] ?? []) : [];
-
-  // 1. Unirse al room del socket al montar
-  useEffect(() => {
-    if (!phone) return;
-
-    const handleConnect = () => {
-      console.log(`🔌 Socket conectado, uniendo a sala: ${phone}`);
-      socket.emit("join", phone);
-      if (activeIdRef.current) {
-        socket.emit("chat_open", { contactPhone: activeIdRef.current });
-      } else {
-        socket.emit("chat_closed");
-      }
-      setSocketStatus("connected");
-    };
-
-    const handleDisconnect = (reason) => {
-      console.log("🔌 Socket desconectado:", reason);
-      setSocketStatus("disconnected");
-    };
-
-    // Usar .on (no .once) para que funcione en cada reconexión
-    socket.on("connect", handleConnect);
-    socket.on("disconnect", handleDisconnect);
-
-    // Si ya está conectado, unirse directamente
-    if (socket.connected) {
-      handleConnect();
-    } else {
-      setSocketStatus("connecting");
-      socket.connect();
-    }
-
-    return () => {
-      socket.off("connect", handleConnect);
-      socket.off("disconnect", handleDisconnect);
-    };
-  }, [phone]);
+  }, [phone, syncUnreadMessages]);
 
   // 1.5. Refrescar grupos cada 10 segundos para mantener sincronización
   useEffect(() => {
@@ -654,6 +775,100 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     const interval = setInterval(refreshGroups, 30000);
     return () => clearInterval(interval);
   }, [phone]);
+
+  // Informar al servidor qué conversación está visible para respetar la
+  // preferencia de no duplicar mensajes ausentes por WhatsApp.
+  useEffect(() => {
+    if (!phone || !socket.connected) return;
+
+    if (activeId) {
+      socket.emit("chat_open", { contactPhone: activeId });
+    } else {
+      socket.emit("chat_closed");
+    }
+  }, [phone, activeId]);
+
+  // Cleanup de timeouts de typing al desmontar
+  useEffect(() => {
+    return () => {
+      Object.values(typingUserTimeoutsRef.current).forEach((timeout) => {
+        clearTimeout(timeout);
+      });
+      typingUserTimeoutsRef.current = {};
+    };
+  }, []);
+
+  const activeContact = contacts.find((c) => c.phone === activeId) ?? null;
+  const activeIdx = contacts.findIndex((c) => c.phone === activeId);
+  const avatarColors =
+    activeIdx >= 0
+      ? AVATAR_COLORS[activeIdx % AVATAR_COLORS.length]
+      : ["#10b981", "#059669"];
+
+  const activeContactMessages = activeId ? messages[activeId] : undefined;
+  const activeGroupMessages = activeGroupId
+    ? groupMessages[activeGroupId]
+    : undefined;
+  const currentMsgs = activeId
+    ? sortMessagesChronologically(mergeMessageLists(activeContactMessages ?? []))
+    : [];
+  const currentGroupMsgs = activeGroupId
+    ? sortMessagesChronologically(activeGroupMessages ?? [])
+    : [];
+
+  // 1. Unirse al room del socket al montar
+  useEffect(() => {
+    if (!phone) return;
+
+    const handleConnect = () => {
+      const isReconnect = lastConnectedPhoneRef.current === phone;
+      lastConnectedPhoneRef.current = phone;
+      console.log(`🔌 Socket conectado, uniendo a sala: ${phone}`);
+      socket.emit("join", phone);
+      const activeContactPhone = activeIdRef.current;
+      if (activeContactPhone) {
+        socket.emit("chat_open", { contactPhone: activeContactPhone });
+        socket.emit("load_history", {
+          senderPhone: phone,
+          receiverPhone: activeContactPhone,
+          limit: 500,
+        });
+      } else {
+        socket.emit("chat_closed");
+      }
+      setSocketStatus("connected");
+
+      if (isReconnect) {
+        Promise.all([refreshContactsFromServer(), syncUnreadMessages()]).catch(
+          (error) => {
+            console.error("No se pudo sincronizar al reconectar:", error);
+          },
+        );
+      }
+    };
+
+    const handleDisconnect = (reason) => {
+      console.log("🔌 Socket desconectado:", reason);
+      setSocketStatus("disconnected");
+    };
+
+    // Usar .on (no .once) para que funcione en cada reconexión
+    socket.on("connect", handleConnect);
+    socket.on("disconnect", handleDisconnect);
+
+    // Si ya está conectado, unirse directamente
+    if (socket.connected) {
+      handleConnect();
+    } else {
+      setSocketStatus("connecting");
+      socket.connect();
+    }
+
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("disconnect", handleDisconnect);
+    };
+  }, [phone, refreshContactsFromServer, syncUnreadMessages]);
 
   // ── Handlers para editar/eliminar/responder mensajes (nivel componente) ──
   const handleMessageEdited = ({ groupId, messageId, text, editedAt, type }) => {
@@ -735,6 +950,8 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
       const sender = msg.senderPhone;
       const from = sender === phone ? "me" : "them";
+      const createdAt = msg.createdAt || new Date().toISOString();
+      const time = formatMessageTime({ createdAt, time: msg.time });
       // Recibir el evento no equivale a que el usuario haya leído el mensaje.
       // La lectura se confirma únicamente al cargar/abrir la conversación.
       const isCurrentChat = activeIdRef.current === sender;
@@ -759,21 +976,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         };
         const settings =
           notificationSettingsRef.current[senderWorkspace] || fallbackSettings;
-        const now = new Date();
-        const nowDay = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][
-          now.getDay()
-        ];
-        const nowTime = now.toTimeString().slice(0, 5);
-
-        const shouldNotify = (() => {
-          if (!settings) return true;
-          if (!settings.enabled) return false;
-          if (!settings.days.includes(nowDay)) return false;
-          if (settings.startTime > settings.endTime) {
-            return nowTime >= settings.startTime || nowTime <= settings.endTime;
-          }
-          return nowTime >= settings.startTime && nowTime <= settings.endTime;
-        })();
+        const shouldNotify = isWithinNotificationSchedule(settings);
 
         if (shouldNotify) {
           if (msg.type === "audio" && msg.audio) {
@@ -786,7 +989,16 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
       setMessages((prev) => {
         const history = prev[sender] ?? [];
-        if (history.some((m) => m.id === msg.id)) return prev;
+        if (
+          history.some(
+            (m) =>
+              m.id === msg.id
+              || (
+                msg.whatsappMessageId
+                && m.whatsappMessageId === msg.whatsappMessageId
+              ),
+          )
+        ) return prev;
         return {
           ...prev,
           [sender]: [
@@ -794,13 +1006,16 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
             {
               from,
               text: msg.text,
-              time: msg.time,
+              time,
               id: msg.id,
               type: msg.type,
               audio: msg.audio,
               images: msg.images,
               files: msg.files,
+              createdAt,
+              whatsappMessageId: msg.whatsappMessageId,
               isRead: msg.isRead ?? isCurrentChat,
+              whatsappMessageId: msg.whatsappMessageId,
             },
           ],
         };
@@ -838,11 +1053,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
             status: onlineUsersRef.current.includes(sender) ? "online" : "offline",
             unread: 1,
             lastMsg: preview,
-            lastMessageAt: msg.createdAt || Date.now(),
+            lastMessageAt: createdAt,
             lastMsgFrom: "them",
             lastMsgRead: false,
             lastMsgId: msg.id,
-            time: msg.time,
+            time,
             workspace: currentWorkspaceRef.current,
           };
           if (msg.contactName) newContact.name = msg.contactName;
@@ -863,11 +1078,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                 ? { name: msg.contactName, avatar: msg.contactName.substring(0, 2).toUpperCase() }
                 : {}),
               lastMsg: preview,
-              lastMessageAt: msg.createdAt || Date.now(),
+              lastMessageAt: createdAt,
               lastMsgFrom: from,
               lastMsgRead: from === "me" ? !!msg.isRead : false,
               lastMsgId: msg.id,
-              time: msg.time,
+              time,
               unread: isCurrent ? 0 : (c.unread || 0) + 1,
             };
           }
@@ -880,10 +1095,21 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     const handleMessageSent = (msg) => {
       const receiver = msg.receiverPhone;
       const from = msg.senderPhone === phone ? "me" : "them";
+      const createdAt = msg.createdAt || new Date().toISOString();
+      const time = formatMessageTime({ createdAt, time: msg.time });
 
       setMessages((prev) => {
         const history = prev[receiver] ?? [];
-        if (history.some((m) => m.id === msg.id)) return prev;
+        if (
+          history.some(
+            (m) =>
+              m.id === msg.id
+              || (
+                msg.whatsappMessageId
+                && m.whatsappMessageId === msg.whatsappMessageId
+              ),
+          )
+        ) return prev;
         return {
           ...prev,
           [receiver]: [
@@ -891,36 +1117,53 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
             {
               from,
               text: msg.text,
-              time: msg.time,
+              time,
               id: msg.id,
               type: msg.type,
               audio: msg.audio,
               images: msg.images,
               files: msg.files,
+              createdAt,
               isRead: msg.isRead ?? false,
+              whatsappDeliveryStatus: msg.whatsappDeliveryStatus,
+              whatsappDeliveryError: msg.whatsappDeliveryError,
+              whatsappMessageId: msg.whatsappMessageId,
             },
           ],
         };
       });
 
-      setContacts((prev) =>
-        prev.map((c) => {
-          if (c.phone === receiver) {
-            let preview = msg.text;
-            if (msg.type === "audio") preview = "🎤 Mensaje de voz";
-            else if (msg.type === "image") preview = "🖼️ Foto";
-            return {
-              ...c,
-              lastMsg: preview,
-              lastMsgFrom: "me",
-              lastMsgRead: !!msg.isRead,
-              lastMsgId: msg.id,
-              time: msg.time,
-            };
-          }
-          return c;
-        }),
-      );
+      let preview = msg.text;
+      if (msg.type === "audio") preview = "🎤 Mensaje de voz";
+      else if (msg.type === "image") preview = "🖼️ Foto";
+      else if (msg.type === "video") preview = "🎬 Video";
+      else if (msg.type === "file") preview = "📎 Archivo";
+
+      setContacts((prev) => {
+        const existing = prev.find((contact) => contact.phone === receiver);
+        const updatedContact = {
+          ...(existing || {
+            id: receiver,
+            name: receiver,
+            phone: receiver,
+            avatar: receiver.substring(0, 2).toUpperCase(),
+            status: "offline",
+            unread: 0,
+            workspace: currentWorkspaceRef.current,
+          }),
+          lastMsg: preview,
+          lastMessageAt: createdAt,
+          lastMsgFrom: "me",
+          lastMsgRead: !!msg.isRead,
+          lastMsgId: msg.id,
+          time,
+        };
+
+        return [
+          updatedContact,
+          ...prev.filter((contact) => contact.phone !== receiver),
+        ];
+      });
     };
 
     const handleWhatsAppMessage = (msg) => {
@@ -928,6 +1171,8 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       const from = msg.fromMe ? "me" : "them";
       if (!contactPhone || contactPhone === phone) return;
       const isCurrentChat = activeIdRef.current === contactPhone;
+      const createdAt = msg.createdAt || new Date().toISOString();
+      const time = formatMessageTime({ createdAt, time: msg.time });
 
       if (isCurrentChat) {
         incomingScrollRef.current = {
@@ -942,6 +1187,12 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         if (history.some((m) => m.id === msg.id || m.whatsappEventId === msg.eventId)) {
           return prev;
         }
+        if (
+          msg.whatsappMessageId
+          && history.some((m) => m.whatsappMessageId === msg.whatsappMessageId)
+        ) {
+          return prev;
+        }
         return {
           ...prev,
           [contactPhone]: [
@@ -949,12 +1200,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
             {
               from,
               text: msg.text,
-              time: new Date(msg.createdAt || Date.now()).toLocaleTimeString("es-CO", {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
+              time,
+              createdAt,
               id: msg.id,
               whatsappEventId: msg.eventId,
+              whatsappMessageId: msg.whatsappMessageId || msg.eventId,
               type: msg.type || "text",
               // Enviar por WhatsApp no significa que el destinatario haya
               // leído el mensaje dentro de Swintchear.
@@ -977,14 +1227,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
             status: "offline",
             unread: from === "them" && activeIdRef.current !== contactPhone ? 1 : 0,
             lastMsg: msg.text || (msg.type === "audio" ? "🎤 Audio" : "📎 Archivo"),
-            lastMessageAt: msg.createdAt || Date.now(),
+            lastMessageAt: createdAt,
             lastMsgFrom: from,
             lastMsgRead: from === "them" && activeIdRef.current === contactPhone,
             lastMsgId: msg.id,
-            time: new Date(msg.createdAt || Date.now()).toLocaleTimeString("es-CO", {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
+            time,
             workspace: currentWorkspaceRef.current,
           }, ...prev];
         }
@@ -994,10 +1241,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
             ? { name: msg.contactName, avatar: msg.contactName.substring(0, 2).toUpperCase() }
             : {}),
           lastMsg: msg.text || (msg.type === "audio" ? "🎤 Audio" : "📎 Archivo"),
-          lastMessageAt: msg.createdAt || Date.now(),
+          lastMessageAt: createdAt,
           lastMsgFrom: from,
           lastMsgRead: from === "them" && activeIdRef.current === contactPhone,
           lastMsgId: msg.id,
+          time,
           unread: from === "them" && activeIdRef.current !== contactPhone
             ? (contact.unread || 0) + 1
             : contact.unread,
@@ -1006,7 +1254,35 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     };
 
     const handleWhatsAppMessageError = ({ error }) => {
-      setError(`WhatsApp: ${error}`);
+      showToast(`WhatsApp: ${error}`);
+    };
+
+    const handleWhatsAppDeliveryStatus = ({
+      messageId,
+      status,
+      error: deliveryError,
+    }) => {
+      setMessages((prev) => {
+        const next = { ...prev };
+        Object.keys(next).forEach((contactPhone) => {
+          next[contactPhone] = next[contactPhone].map((message) =>
+            message.id === messageId
+              ? {
+                  ...message,
+                  whatsappDeliveryStatus: status,
+                  whatsappDeliveryError: deliveryError || null,
+                }
+              : message,
+          );
+        });
+        return next;
+      });
+
+      if (status === "pending") {
+        showToast("WhatsApp se está reconectando; el mensaje quedó pendiente.");
+      } else if (status === "failed") {
+        showToast(`No se pudo enviar a WhatsApp: ${deliveryError}`);
+      }
     };
 
     // Escuchar actualizaciones de estado de mensajes (WhatsApp)
@@ -1032,25 +1308,30 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       if (!mounted) return;
 
       setLoadingMore(false);
+      if (offset === 0 && activeIdRef.current === receiverPhone) {
+        const target = initialScrollTargetRef.current;
+        if (target?.type === "contact" && target.id === receiverPhone) {
+          initialScrollTargetRef.current = { ...target, historyLoaded: true };
+        }
+      }
 
       if (offset > 0) {
-        // Carga de más mensajes (scroll infinito) → PREPONEDE
+        // Las páginas pueden solaparse con mensajes que llegaron mientras cargaban.
         setMessages((prev) => ({
           ...prev,
-          [receiverPhone]: [...history, ...(prev[receiverPhone] || [])],
+          [receiverPhone]: mergeMessageLists(
+            history,
+            prev[receiverPhone] || [],
+          ),
         }));
         setHasMoreMessages(hasMore);
       } else {
-        // Carga inicial → REEMPLAZA
+        // El historial del servidor corrige los datos locales y conserva eventos recientes.
         setMessages((prev) => {
           const localHistory = prev[receiverPhone] || [];
-          const serverIds = new Set(history.map((message) => message.id));
           return {
             ...prev,
-            [receiverPhone]: [
-              ...localHistory.filter((message) => !serverIds.has(message.id)),
-              ...history,
-            ],
+            [receiverPhone]: mergeMessageLists(localHistory, history),
           };
         });
         setHasMoreMessages(hasMore);
@@ -1277,6 +1558,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     socket.on("message_sent", handleMessageSent);
     socket.on("whatsapp_message", handleWhatsAppMessage);
     socket.on("whatsapp_message_error", handleWhatsAppMessageError);
+    socket.on("whatsapp_delivery_status", handleWhatsAppDeliveryStatus);
     socket.on("message_status", handleMessageStatus);
     socket.on("history_loaded", handleHistoryLoaded);
     socket.on("active_users", handleActiveUsers);
@@ -1298,6 +1580,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       socket.off("message_sent", handleMessageSent);
       socket.off("whatsapp_message", handleWhatsAppMessage);
       socket.off("whatsapp_message_error", handleWhatsAppMessageError);
+      socket.off("whatsapp_delivery_status", handleWhatsAppDeliveryStatus);
       socket.off("message_status", handleMessageStatus);
       socket.off("history_loaded", handleHistoryLoaded);
       socket.off("active_users", handleActiveUsers);
@@ -1359,6 +1642,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               audio: msg.audio,
               images: msg.images,
               videos: msg.videos,
+              createdAt: msg.createdAt || new Date().toISOString(),
             },
           ],
         };
@@ -1405,6 +1689,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               audio: msg.audio,
               images: msg.images,
               videos: msg.videos,
+              createdAt: msg.createdAt || new Date().toISOString(),
             },
           ],
         };
@@ -1414,12 +1699,23 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     const handleGroupHistoryLoaded = (data) => {
       if (!mounted) return;
       const { groupId, history } = data;
+      const target = initialScrollTargetRef.current;
+      if (
+        activeGroupIdRef.current === groupId &&
+        target?.type === "group" &&
+        target.id === groupId
+      ) {
+        initialScrollTargetRef.current = { ...target, historyLoaded: true };
+      }
       setGroupMessages((prev) => ({
         ...prev,
-        [groupId]: history.map((m) => ({
-          ...m,
-          from: m.from === phone ? "me" : m.from,
-        })),
+        [groupId]: mergeMessageLists(
+          history.map((m) => ({
+            ...m,
+            from: m.from === phone ? "me" : m.from,
+          })),
+          prev[groupId] ?? [],
+        ),
       }));
     };
 
@@ -1482,6 +1778,22 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       });
     };
 
+    // Handler para cuando alguien lee mensajes del grupo
+    const handleGroupMessagesRead = ({ groupId, messageIds, readers, readBy }) => {
+      if (readBy === phone) return; // No actualizar si fui yo
+      setGroupReaders((prev) => {
+        const next = { ...prev };
+        for (const msgId of messageIds) {
+          const existing = next[msgId] || [];
+          const reader = readers.find((r) => r.message_id === msgId && r.user_phone === readBy);
+          if (reader && !existing.some((r) => r.user_phone === readBy)) {
+            next[msgId] = [...existing, { user_phone: readBy }];
+          }
+        }
+        return next;
+      });
+    };
+
     const handleGroupMemberAdded = ({ groupId, memberPhone }) => {
       // Si fui yo el agregado, traer el grupo y agregarlo a la lista
       if (memberPhone === phone) {
@@ -1513,7 +1825,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
           }
         });
       }
-      // Si estoy viendo ese grupo, recargar miembros
+      // Si estoy viendo ese grupo, recargar info del grupo
       if (activeGroupIdRef.current === groupId) {
         instance.get(`/groups/${groupId}`).then((res) => {
           if (res.data.success) {
@@ -1539,22 +1851,6 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
           }
         });
       }
-    };
-
-    // Handler para cuando alguien lee mensajes del grupo
-    const handleGroupMessagesRead = ({ groupId, messageIds, readers, readBy }) => {
-      if (readBy === phone) return; // No actualizar si fui yo
-      setGroupReaders((prev) => {
-        const next = { ...prev };
-        for (const msgId of messageIds) {
-          const existing = next[msgId] || [];
-          const reader = readers.find((r) => r.message_id === msgId && r.user_phone === readBy);
-          if (reader && !existing.some((r) => r.user_phone === readBy)) {
-            next[msgId] = [...existing, { user_phone: readBy }];
-          }
-        }
-        return next;
-      });
     };
 
     // Handler para cuando un grupo se modifica (alguien entra/sale)
@@ -1684,10 +1980,10 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     const messageCount = activeId
       ? currentMsgs.length
       : activeGroupId
-        ? (groupMessages[activeGroupId] ?? []).length
+        ? (activeGroupMessages ?? []).length
         : 0;
 
-    if (!target || messageCount === 0) return;
+    if (!target || (messageCount === 0 && !target.historyLoaded)) return;
     if (
       (target.type === "contact" && target.id !== activeId) ||
       (target.type === "group" && target.id !== activeGroupId)
@@ -1700,11 +1996,22 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         messagesContainerRef.current.scrollTop =
           messagesContainerRef.current.scrollHeight;
       }
-      initialScrollTargetRef.current = null;
+      if (
+        initialScrollTargetRef.current === target &&
+        target.historyLoaded
+      ) {
+        initialScrollTargetRef.current = null;
+      }
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [activeId, activeGroupId, currentMsgs.length, groupMessages]);
+  }, [
+    activeId,
+    activeGroupId,
+    currentMsgs.length,
+    activeContactMessages,
+    activeGroupMessages,
+  ]);
 
   useEffect(() => {
     const target = incomingScrollRef.current;
@@ -1841,7 +2148,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     setContactModalOpen(false);
     setActiveId(contact.phone);
     setActiveGroupId(null);
-    initialScrollTargetRef.current = { type: "contact", id: contact.phone };
+    initialScrollTargetRef.current = {
+      type: "contact",
+      id: contact.phone,
+      historyLoaded: false,
+    };
     activeIdRef.current = contact.phone; // actualizar ref inmediatamente
     activeGroupIdRef.current = null;
     incomingScrollRef.current = null;
@@ -1890,7 +2201,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   /* Al abrir conversación de grupo */
   const openGroup = (group) => {
     setActiveGroupId(group.groupId);
-    initialScrollTargetRef.current = { type: "group", id: group.groupId };
+    initialScrollTargetRef.current = {
+      type: "group",
+      id: group.groupId,
+      historyLoaded: false,
+    };
     activeGroupIdRef.current = group.groupId;
     setActiveId(null);
     activeIdRef.current = null;
@@ -2277,6 +2592,20 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   };
 
   const handleKeyDown = (e) => {
+    if (
+      e.key === "/" &&
+      e.currentTarget.value.length === 0 &&
+      !e.isComposing &&
+      !editingMsg &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      e.preventDefault();
+      setQuickRepliesOpen(true);
+      setAddingReply(false);
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       sendMessage();
@@ -2285,6 +2614,68 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       socket.emit("stop_typing_edit", { senderPhone: phone, receiverPhone: activeIdRef.current });
       setEditingMsg(null);
       setInput("");
+    }
+  };
+
+  const chooseQuickReply = (text) => {
+    if (activeGroupId) {
+      setGroupInput(text);
+      groupInputRef.current?.focus();
+    } else {
+      setInput(text);
+      inputRef.current?.focus();
+    }
+    setQuickRepliesOpen(false);
+  };
+
+  const saveQuickReply = async () => {
+    const text = newReplyText.trim();
+    if (!text || savingReply) return;
+
+    setSavingReply(true);
+    try {
+      const workspace =
+        newReplyScope === "general" ? "general" : currentWorkspace;
+      const response = await instance.post("/quick-replies", {
+        emoji: newReplyEmoji.trim() || "💬",
+        text,
+        workspace,
+      });
+      if (!response.data?.success || !response.data.quickReply) {
+        throw new Error(response.data?.message || "No se pudo guardar la respuesta rápida.");
+      }
+      setDbReplies((previous) => [...previous, response.data.quickReply]);
+      setNewReplyText("");
+      setNewReplyEmoji("💬");
+      setAddingReply(false);
+      showToast("Respuesta rápida guardada.");
+    } catch (saveError) {
+      console.error("Error al guardar respuesta rápida:", saveError);
+      showToast(
+        saveError.response?.data?.message
+          || saveError.message
+          || "No se pudo guardar la respuesta rápida.",
+      );
+    } finally {
+      setSavingReply(false);
+    }
+  };
+
+  const deleteQuickReply = async (reply) => {
+    try {
+      const response = await instance.delete(`/quick-replies/${reply.id}`);
+      if (!response.data?.success) {
+        throw new Error(response.data?.message || "No se pudo eliminar la respuesta rápida.");
+      }
+      setDbReplies((previous) => previous.filter((item) => item.id !== reply.id));
+      showToast("Respuesta rápida eliminada.");
+    } catch (deleteError) {
+      console.error("Error al eliminar respuesta rápida:", deleteError);
+      showToast(
+        deleteError.response?.data?.message
+          || deleteError.message
+          || "No se pudo eliminar la respuesta rápida.",
+      );
     }
   };
 
@@ -2339,12 +2730,17 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         const blob = new Blob(audioChunksRef.current, {
           type: mediaRecorder.mimeType || mimeType || "audio/webm",
         });
+        if (blob.size === 0) {
+          setError("La grabación quedó vacía. Intenta grabar el audio de nuevo.");
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         const url = URL.createObjectURL(blob);
         setAudioURL(url);
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((track) => track.stop());
       };
 
-      mediaRecorder.start();
+      mediaRecorder.start(250);
       setIsRecording(true);
       setRecordingTime(0);
       setAudioURL(null);
@@ -2589,8 +2985,8 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const handleContextMenu = (e, item) => {
     e.preventDefault();
     setContextMenu({
-      x: e.pageX,
-      y: e.pageY,
+      x: e.clientX,
+      y: e.clientY,
       type: item.isGroup ? "group" : "contact",
       contact: item,
     });
@@ -2599,8 +2995,8 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const handleWorkspaceContextMenu = (e, workspaceId) => {
     e.preventDefault();
     setContextMenu({
-      x: e.pageX,
-      y: e.pageY,
+      x: e.clientX,
+      y: e.clientY,
       type: "workspace",
       workspaceId,
     });
@@ -2767,7 +3163,14 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
           // Abrir conversación
           setActiveId(contact.phone);
+          setActiveGroupId(null);
+          initialScrollTargetRef.current = {
+            type: "contact",
+            id: contact.phone,
+            historyLoaded: false,
+          };
           activeIdRef.current = contact.phone;
+          activeGroupIdRef.current = null;
           socket.emit("load_history", {
             senderPhone: phone,
             receiverPhone: contact.phone,
@@ -2803,6 +3206,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const saveNotificationSettings = async (workspace, settings) => {
     if (savingNotificationSettings) return;
     setSavingNotificationSettings(true);
+    setNotificationSettingsError("");
 
     try {
       const res = await instance.post("/notification-settings", {
@@ -2811,6 +3215,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         days: settings.days,
         startTime: settings.startTime,
         endTime: settings.endTime,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
 
       if (res.data?.success) {
@@ -2819,11 +3224,22 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
           ...res.data.notificationSettings,
         }));
         setNotificationsPanelOpen(false);
+        if (returnToSettings) {
+          setReturnToSettings(false);
+          setSettingsOpen(true);
+        }
+      } else {
+        setNotificationSettingsError(
+          res.data?.message || "No se pudieron guardar los ajustes.",
+        );
       }
     } catch (err) {
       console.error(
         "Error al guardar la configuración de notificaciones:",
         err,
+      );
+      setNotificationSettingsError(
+        err.response?.data?.message || "No se pudieron guardar los ajustes. Inténtalo de nuevo.",
       );
     } finally {
       setSavingNotificationSettings(false);
@@ -2831,6 +3247,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   };
 
   const updateNotificationSetting = (changes) => {
+    setNotificationSettingsError("");
     setNotificationSettings((prev) => ({
       ...prev,
       [currentWorkspace]: {
@@ -3022,10 +3439,12 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
     try {
       // Use the shared axios client so its interceptor sends the authenticated JWT.
+      // Las transcripciones se encolan en el backend (una a la vez), así que el
+      // timeout debe cubrir la espera en cola + la inferencia local.
       const { data } = await instance.post(
         "/transcribe",
         { audioUrl },
-        { timeout: 300000 },
+        { timeout: 600000 },
       );
 
       if (!data?.success || !data.transcription) {
@@ -3372,24 +3791,37 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
           </div>
             </div>
                 <div className="sw-settings-actions">
-              <button type="button" className="sw-settings-action" onClick={() => { setSettingsOpen(false); setWhatsAppManagerOpen(true); }}>
+              <button type="button" className="sw-settings-action" onClick={() => { setSettingsOpen(false); setReturnToSettings(true); setWhatsAppManagerOpen(true); }}>
                 <span className="sw-settings-action-icon">◉</span>
                 <span><strong>WhatsApp</strong><small>Gestionar conexión</small></span>
               </button>
-              <button type="button" className="sw-settings-action" onClick={() => { setSettingsOpen(false); setNotificationsPanelOpen(true); }}>
+              <button type="button" className="sw-settings-action" onClick={() => { setSettingsOpen(false); setReturnToSettings(true); setNotificationsPanelOpen(true); }}>
                 <span className="sw-settings-action-icon">⌁</span>
                 <span><strong>Notificaciones</strong><small>Horarios y alertas</small></span>
               </button>
             </div>
+            <SecuritySettings phone={phone} />
             <div className="sw-font-size-control">
-              <div>
-                <strong>Tamaño de letra</strong>
-                <small>Ajusta los mensajes y controles</small>
+              <div className="sw-font-size-heading">
+                <div>
+                  <strong>Tamaño del texto</strong>
+                  <small>Ajusta la lectura de toda la aplicación</small>
+                </div>
+                <span className="sw-font-size-value">{Math.round(fontScale * 100)}%</span>
               </div>
               <div className="sw-font-size-buttons" role="group" aria-label="Tamaño de letra">
-                <button type="button" onClick={() => setFontScale((value) => Math.max(0.8, value - 0.1))} aria-label="Reducir letra">A−</button>
-                <span>{Math.round(fontScale * 100)}%</span>
-                <button type="button" onClick={() => setFontScale((value) => Math.min(1.25, value + 0.1))} aria-label="Aumentar letra">A+</button>
+                <button type="button" onClick={() => setFontScale((value) => Math.max(0.9, value - 0.1))} aria-label="Reducir letra">A−</button>
+                <input
+                  type="range"
+                  min="0.9"
+                  max="1.3"
+                  step="0.1"
+                  value={fontScale}
+                  onChange={(event) => setFontScale(Number(event.target.value))}
+                  aria-label="Tamaño de letra"
+                />
+                <button type="button" onClick={() => setFontScale((value) => Math.min(1.3, value + 0.1))} aria-label="Aumentar letra">A+</button>
+                <button type="button" className="sw-font-size-reset" onClick={() => setFontScale(1.2)} aria-label="Restablecer tamaño">Restablecer</button>
               </div>
             </div>
           <button
@@ -3713,10 +4145,17 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         currentWorkspace={currentWorkspace}
         settings={currentNotificationSettings}
         saving={savingNotificationSettings}
+        error={notificationSettingsError}
         onUpdate={updateNotificationSetting}
         onToggleDay={toggleNotificationDay}
         onSave={() => saveNotificationSettings(currentWorkspace, currentNotificationSettings)}
-        onClose={() => setNotificationsPanelOpen(false)}
+        onClose={() => {
+          setNotificationsPanelOpen(false);
+          if (returnToSettings) {
+            setReturnToSettings(false);
+            setSettingsOpen(true);
+          }
+        }}
       />
 
       <ContextMenu
@@ -3726,8 +4165,12 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         onDeleteContact={deleteContact}
         onLeaveGroup={handleLeaveGroup}
         onChangePhoto={() => profilePicInputRef.current?.click()}
-        onOpenWhatsAppManager={() => setWhatsAppManagerOpen(true)}
+        onOpenWhatsAppManager={() => {
+          setReturnToSettings(false);
+          setWhatsAppManagerOpen(true);
+        }}
         onOpenNotifications={() => {
+          setReturnToSettings(false);
           setCurrentWorkspace(contextMenu?.workspaceId);
           setNotificationsPanelOpen(true);
         }}
@@ -3888,26 +4331,36 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                 </div>
               )}
 {currentMsgs.map((msg, idx) => {
+                const dateKey = getMessageDateKey(msg);
+                const startsNewDate =
+                  idx === 0 || dateKey !== getMessageDateKey(currentMsgs[idx - 1]);
                 return (
-                  <MessageBubble
-                    msg={msg}
-                    idx={idx}
-                    activeContact={activeContact}
-                    avatarColors={avatarColors}
-                    newMessageIds={newMessageIds}
-                    setMsgContextMenu={setMsgContextMenu}
-                    currentlyPlayingAudioUrl={currentlyPlayingAudioUrl}
-                    isPlaying={isPlaying}
-                    audioDuration={audioDuration}
-                    audioCurrentTime={audioCurrentTime}
-                    toggleAudioPlayback={toggleAudioPlayback}
-                    handleWaveformClick={handleWaveformClick}
-                    formatAudioTime={formatAudioTime}
-                    handleTranscribeAudio={handleTranscribeAudio}
-                    transcriptions={transcriptions}
-                    setLightboxImg={setLightboxImg}
-                    formatFileSize={formatFileSize}
-                  />
+                  <React.Fragment key={msg.id ?? idx}>
+                    {startsNewDate && (
+                      <div className="sw-message-date-separator" role="separator">
+                        <span>{formatMessageDate(msg)}</span>
+                      </div>
+                    )}
+                    <MessageBubble
+                      msg={msg}
+                      idx={idx}
+                      activeContact={activeContact}
+                      avatarColors={avatarColors}
+                      newMessageIds={newMessageIds}
+                      setMsgContextMenu={setMsgContextMenu}
+                      currentlyPlayingAudioUrl={currentlyPlayingAudioUrl}
+                      isPlaying={isPlaying}
+                      audioDuration={audioDuration}
+                      audioCurrentTime={audioCurrentTime}
+                      toggleAudioPlayback={toggleAudioPlayback}
+                      handleWaveformClick={handleWaveformClick}
+                      formatAudioTime={formatAudioTime}
+                      handleTranscribeAudio={handleTranscribeAudio}
+                      transcriptions={transcriptions}
+                      setLightboxImg={setLightboxImg}
+                      formatFileSize={formatFileSize}
+                    />
+                  </React.Fragment>
                 );
                 /*
                 const isMe = msg.from === "me";
@@ -4181,11 +4634,17 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                   setCurrentlyPlayingAudioUrl(null);
                 }}
                 onError={(e) => {
-                  console.error("Error en reproductor de audio:", e);
+                  const audioError = e.currentTarget.error;
+                  console.error("Error en reproductor de audio:", {
+                    code: audioError?.code,
+                    message: audioError?.message,
+                    source: e.currentTarget.currentSrc,
+                  });
                   setIsPlaying(false);
                   setCurrentlyPlayingAudio(false);
                   setAudioCurrentTime(0);
                   setCurrentlyPlayingAudioUrl(null);
+                  setError("No se pudo reproducir este audio. Intenta de nuevo.");
                 }}
               />
 
@@ -4261,183 +4720,6 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
             {/* Input de mensaje */}
             <div className="sw-chat-input-bar">
-              {/* Panel de respuestas rápidas */}
-              {quickRepliesOpen && (
-                <div ref={quickRepliesRef} className="sw-quick-replies-panel">
-                  <div className="sw-quick-replies-header">
-                    <span>
-                      Respuestas rápidas •{" "}
-                      {WORKSPACES.find((w) => w.id === currentWorkspace)?.icon}{" "}
-                      {WORKSPACES.find((w) => w.id === currentWorkspace)?.name}
-                    </span>
-                    <button
-                      className="sw-quick-replies-close"
-                      onClick={() => setQuickRepliesOpen(false)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                  <div className="sw-quick-replies-list">
-                    {/* Respuestas predefinidas */}
-                    {(QUICK_REPLIES[currentWorkspace] || []).map((reply) => (
-                      <button
-                        key={reply.id}
-                        className="sw-quick-reply-chip"
-                        onClick={() => {
-                          setInput(reply.text);
-                          setQuickRepliesOpen(false);
-                          inputRef.current?.focus();
-                        }}
-                      >
-                        <span className="sw-quick-reply-emoji">
-                          {reply.emoji}
-                        </span>
-                        <span className="sw-quick-reply-text">
-                          {reply.text}
-                        </span>
-                      </button>
-                    ))}
-                    {/* Respuestas de BD: del workspace actual + generales */}
-                    {dbReplies
-                      .filter(
-                        (r) =>
-                          r.workspace === currentWorkspace ||
-                          r.workspace === "general",
-                      )
-                      .map((reply) => (
-                        <div
-                          key={reply.id}
-                          className="sw-quick-reply-chip sw-quick-reply-custom"
-                        >
-                          <button
-                            className="sw-quick-reply-use-btn"
-                            onClick={() => {
-                              setInput(reply.text);
-                              setQuickRepliesOpen(false);
-                              inputRef.current?.focus();
-                            }}
-                          >
-                            <span className="sw-quick-reply-emoji">
-                              {reply.emoji}
-                            </span>
-                            <span className="sw-quick-reply-text">
-                              {reply.text}
-                            </span>
-                          </button>
-                          {reply.workspace === "general" && (
-                            <span className="sw-qr-badge-general">General</span>
-                          )}
-                          <button
-                            className="sw-quick-reply-delete"
-                            title="Eliminar"
-                            onClick={() => {
-                              instance
-                                .delete(`/quick-replies/${reply.id}`)
-                                .then(() =>
-                                  setDbReplies((prev) =>
-                                    prev.filter((r) => r.id !== reply.id),
-                                  ),
-                                )
-                                .catch((err) =>
-                                  console.error("Error al eliminar:", err),
-                                );
-                            }}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      ))}
-                  </div>
-
-                  {/* Formulario para agregar */}
-                  {addingReply ? (
-                    <div className="sw-quick-reply-add-form">
-                      <div className="sw-quick-reply-add-row">
-                        <input
-                          type="text"
-                          className="sw-quick-reply-emoji-input"
-                          value={newReplyEmoji}
-                          onChange={(e) => setNewReplyEmoji(e.target.value)}
-                          maxLength={2}
-                          placeholder="💬"
-                        />
-                        <input
-                          type="text"
-                          className="sw-quick-reply-text-input"
-                          value={newReplyText}
-                          onChange={(e) => setNewReplyText(e.target.value)}
-                          placeholder="Escribe tu respuesta rápida..."
-                          autoFocus
-                        />
-                      </div>
-                      {/* Selector de alcance */}
-                      <div className="sw-qr-scope-row">
-                        <span className="sw-qr-scope-label">Guardar en:</span>
-                        <button
-                          className={`sw-qr-scope-btn ${newReplyScope === "current" ? "active" : ""}`}
-                          onClick={() => setNewReplyScope("current")}
-                        >
-                          {
-                            WORKSPACES.find((w) => w.id === currentWorkspace)
-                              ?.icon
-                          }{" "}
-                          {
-                            WORKSPACES.find((w) => w.id === currentWorkspace)
-                              ?.name
-                          }
-                        </button>
-                        <button
-                          className={`sw-qr-scope-btn ${newReplyScope === "general" ? "active" : ""}`}
-                          onClick={() => setNewReplyScope("general")}
-                        >
-                          🌐 General (todos)
-                        </button>
-                      </div>
-                      <div className="sw-quick-reply-add-actions">
-                        <button
-                          className="sw-qr-cancel"
-                          onClick={() => {
-                            setAddingReply(false);
-                            setNewReplyText("");
-                          }}
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          className="sw-qr-save"
-                          disabled={!newReplyText.trim()}
-                          onClick={() => {
-                            setAddingReply(false);
-                          }}
-                        >
-                          Guardar
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      className="sw-quick-reply-add-btn"
-                      onClick={() => setAddingReply(true)}
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        width="14"
-                        height="14"
-                      >
-                        <line x1="12" y1="5" x2="12" y2="19" />
-                        <line x1="5" y1="12" x2="19" y2="12" />
-                      </svg>
-                      Agregar respuesta
-                    </button>
-                  )}
-                </div>
-              )}
-
               {imagePreviews.length > 0 ? (
                 <div className="sw-image-preview-bar">
                   <div className="sw-image-preview-grid">
@@ -4569,6 +4851,13 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                       src={audioURL}
                       controls
                       className="sw-recording-preview"
+                      onError={(event) => {
+                        console.error(
+                          "No se pudo reproducir la grabación:",
+                          event.currentTarget.error,
+                        );
+                        setError("No se pudo reproducir la grabación.");
+                      }}
                     />
                   )}
 
@@ -4656,7 +4945,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                   </button>
                   <button
                     className={`sw-icon-btn sw-quick-replies-btn ${quickRepliesOpen ? "active" : ""}`}
-                    title="Respuestas rápidas"
+                    title="Respuestas rápidas (atajo: / en el campo vacío)"
                     onClick={() => setQuickRepliesOpen((v) => !v)}
                   >
                     <svg
@@ -4833,22 +5122,33 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               ref={messagesContainerRef}
               onScroll={handleScrollMessages}
             >
-              {(groupMessages[activeGroupId] ?? []).map((msg, i) => (
-                <GroupMessageBubble
-                  key={msg.id || i}
-                  msg={msg}
-                  idx={i}
-                  groupMembers={groupMembers}
-                  phone={phone}
-                  contacts={contacts}
-                  groupReaders={groupReaders}
-                  setMsgContextMenu={setMsgContextMenu}
-                  setLightboxImg={setLightboxImg}
-                  formatFileSize={formatFileSize}
-                  showReadersFor={showReadersFor}
-                  setShowReadersFor={setShowReadersFor}
-                />
-              ))}
+              {currentGroupMsgs.map((msg, i) => {
+                const dateKey = getMessageDateKey(msg);
+                const startsNewDate =
+                  i === 0 || dateKey !== getMessageDateKey(currentGroupMsgs[i - 1]);
+                return (
+                  <React.Fragment key={msg.id ?? i}>
+                    {startsNewDate && (
+                      <div className="sw-message-date-separator" role="separator">
+                        <span>{formatMessageDate(msg)}</span>
+                      </div>
+                    )}
+                    <GroupMessageBubble
+                      msg={msg}
+                      idx={i}
+                      groupMembers={groupMembers}
+                      phone={phone}
+                      contacts={contacts}
+                      groupReaders={groupReaders}
+                      setMsgContextMenu={setMsgContextMenu}
+                      setLightboxImg={setLightboxImg}
+                      formatFileSize={formatFileSize}
+                      showReadersFor={showReadersFor}
+                      setShowReadersFor={setShowReadersFor}
+                    />
+                  </React.Fragment>
+                );
+              })}
               <div ref={messagesEndRef} />
             </div>
 
@@ -4984,6 +5284,16 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                   <polyline points="14 2 14 8 20 8" />
                 </svg>
               </button>
+              <button
+                className={`sw-icon-btn sw-quick-replies-btn ${quickRepliesOpen ? "active" : ""}`}
+                title="Respuestas rápidas (atajo: / en el campo vacío)"
+                onClick={() => setQuickRepliesOpen((open) => !open)}
+                aria-label="Abrir respuestas rápidas"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                </svg>
+              </button>
               <input
                 ref={groupInputRef}
                 type="text"
@@ -5004,6 +5314,20 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                   }, 2000);
                 }}
                 onKeyDown={(e) => {
+                  if (
+                    e.key === "/" &&
+                    e.currentTarget.value.length === 0 &&
+                    !e.isComposing &&
+                    !editingMsg &&
+                    !e.ctrlKey &&
+                    !e.metaKey &&
+                    !e.altKey
+                  ) {
+                    e.preventDefault();
+                    setQuickRepliesOpen(true);
+                    setAddingReply(false);
+                    return;
+                  }
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     sendGroupMessage();
@@ -5085,6 +5409,155 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
           </div>
         )}
       </main>
+
+      {quickRepliesOpen && (
+        <div
+          className="sw-quick-replies-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setQuickRepliesOpen(false);
+          }}
+        >
+          <section
+            className="sw-quick-replies-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sw-quick-replies-title"
+          >
+            <header className="sw-quick-replies-modal-header">
+              <div>
+                <h2 id="sw-quick-replies-title">Respuestas rápidas</h2>
+                <p>Elige una para agregarla al mensaje, o crea una nueva.</p>
+              </div>
+              <button
+                className="sw-quick-replies-close"
+                onClick={() => setQuickRepliesOpen(false)}
+                aria-label="Cerrar respuestas rápidas"
+              >
+                ×
+              </button>
+            </header>
+            <div className="sw-quick-replies-list">
+              {(QUICK_REPLIES[currentWorkspace] || []).map((reply) => (
+                <button
+                  key={reply.id}
+                  className="sw-quick-reply-chip"
+                  onClick={() => chooseQuickReply(reply.text)}
+                >
+                  <span className="sw-quick-reply-emoji">{reply.emoji}</span>
+                  <span className="sw-quick-reply-text">{reply.text}</span>
+                </button>
+              ))}
+              {dbReplies
+                .filter((reply) =>
+                  reply.workspace === currentWorkspace || reply.workspace === "general",
+                )
+                .map((reply) => (
+                  <div key={reply.id} className="sw-quick-reply-chip sw-quick-reply-custom">
+                    <button
+                      className="sw-quick-reply-use-btn"
+                      onClick={() => chooseQuickReply(reply.text)}
+                    >
+                      <span className="sw-quick-reply-emoji">{reply.emoji}</span>
+                      <span className="sw-quick-reply-text">{reply.text}</span>
+                    </button>
+                    {reply.workspace === "general" && (
+                      <span className="sw-qr-badge-general">General</span>
+                    )}
+                    <button
+                      className="sw-quick-reply-delete"
+                      title="Eliminar respuesta"
+                      aria-label="Eliminar respuesta rápida"
+                      onClick={() => deleteQuickReply(reply)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              {dbReplies.filter((reply) =>
+                reply.workspace === currentWorkspace || reply.workspace === "general",
+              ).length === 0 && (QUICK_REPLIES[currentWorkspace] || []).length === 0 && (
+                <p className="sw-quick-replies-empty">Aún no hay respuestas rápidas.</p>
+              )}
+            </div>
+            {addingReply ? (
+              <form
+                className="sw-quick-reply-add-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  saveQuickReply();
+                }}
+              >
+                <div className="sw-quick-reply-add-row">
+                  <input
+                    type="text"
+                    className="sw-quick-reply-emoji-input"
+                    value={newReplyEmoji}
+                    onChange={(event) => setNewReplyEmoji(event.target.value)}
+                    maxLength={2}
+                    placeholder="💬"
+                    aria-label="Emoji de la respuesta"
+                  />
+                  <input
+                    type="text"
+                    className="sw-quick-reply-text-input"
+                    value={newReplyText}
+                    onChange={(event) => setNewReplyText(event.target.value)}
+                    placeholder="Escribe tu respuesta rápida..."
+                    autoFocus
+                    maxLength={2000}
+                  />
+                </div>
+                <div className="sw-qr-scope-row">
+                  <span className="sw-qr-scope-label">Guardar en:</span>
+                  <button
+                    type="button"
+                    className={`sw-qr-scope-btn ${newReplyScope === "current" ? "active" : ""}`}
+                    onClick={() => setNewReplyScope("current")}
+                  >
+                    {WORKSPACES.find((workspace) => workspace.id === currentWorkspace)?.icon}{" "}
+                    {WORKSPACES.find((workspace) => workspace.id === currentWorkspace)?.name}
+                  </button>
+                  <button
+                    type="button"
+                    className={`sw-qr-scope-btn ${newReplyScope === "general" ? "active" : ""}`}
+                    onClick={() => setNewReplyScope("general")}
+                  >
+                    🌐 General (todos)
+                  </button>
+                </div>
+                <div className="sw-quick-reply-add-actions">
+                  <button
+                    type="button"
+                    className="sw-qr-cancel"
+                    disabled={savingReply}
+                    onClick={() => {
+                      setAddingReply(false);
+                      setNewReplyText("");
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="sw-qr-save"
+                    disabled={!newReplyText.trim() || savingReply}
+                  >
+                    {savingReply ? "Guardando..." : "Guardar"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <button
+                className="sw-quick-reply-add-btn"
+                onClick={() => setAddingReply(true)}
+              >
+                <span aria-hidden="true">＋</span> Agregar respuesta
+              </button>
+            )}
+            <p className="sw-quick-replies-shortcut">Atajo: escribe / con el campo de mensaje vacío.</p>
+          </section>
+        </div>
+      )}
 
       <NewConversationModal
         isOpen={modalOpen}
@@ -5172,13 +5645,23 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       {/* ── WhatsApp Manager Modal ──────────────────────── */}
       <WhatsAppManager
         isOpen={whatsAppManagerOpen}
-        onClose={() => setWhatsAppManagerOpen(false)}
+        registeredPhone={phone}
+        onClose={() => {
+          setWhatsAppManagerOpen(false);
+          if (returnToSettings) {
+            setReturnToSettings(false);
+            setSettingsOpen(true);
+          }
+        }}
       />
 
       {accountSessionsOpen && (
         <AccountSessions
           currentPhone={phone}
-          onClose={() => setAccountSessionsOpen(false)}
+          onClose={() => {
+            setAccountSessionsOpen(false);
+            setSettingsOpen(true);
+          }}
           onAdd={() => {
             setAccountSessionsOpen(false);
             onAddSession();

@@ -1,4 +1,4 @@
-import React from "react";
+import { formatMessageTime } from "../../utils/messageTimeline.js";
 
 function MessageBubble({
   msg,
@@ -23,6 +23,14 @@ function MessageBubble({
   const senderName = isMe ? "Tú" : (activeContact?.name || "Contacto");
   const senderInitial = senderName.substring(0, 2).toUpperCase();
   const [c1, c2] = avatarColors;
+  const whatsappDeliveryLabels = {
+    pending: "WhatsApp pendiente",
+    sending: "Enviando a WhatsApp",
+    sent: "Enviado a WhatsApp",
+    failed: "Error en WhatsApp",
+  };
+  const whatsappDeliveryLabel =
+    whatsappDeliveryLabels[msg.whatsappDeliveryStatus];
 
   return (
     <div
@@ -222,11 +230,19 @@ function MessageBubble({
         </div>
         <div className="sw-group-msg-meta">
           <span className="sw-group-msg-time">
-            {msg.editedAt ? "editado · " : ""}{msg.time}
+            {msg.editedAt ? "editado · " : ""}{formatMessageTime(msg)}
           </span>
           {isMe && (
             <span className={msg.isRead ? "sw-double-check-blue" : "sw-single-check"}>
               {msg.isRead ? "✓✓" : "✓"}
+            </span>
+          )}
+          {isMe && whatsappDeliveryLabel && (
+            <span
+              className={`sw-whatsapp-delivery-status ${msg.whatsappDeliveryStatus}`}
+              title={msg.whatsappDeliveryError || whatsappDeliveryLabel}
+            >
+              {whatsappDeliveryLabel}
             </span>
           )}
           {isMe && (

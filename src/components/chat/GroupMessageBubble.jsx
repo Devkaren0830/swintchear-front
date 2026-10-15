@@ -1,4 +1,4 @@
-import React from "react";
+import { formatMessageTime } from "../../utils/messageTimeline.js";
 
 const AVATAR_COLORS = [
   ["#10b981", "#059669"],
@@ -101,7 +101,7 @@ export default function GroupMessageBubble({
         </div>
         <div className="sw-group-msg-meta">
           <span className="sw-group-msg-time">
-            {msg.editedAt ? "editado · " : ""}{msg.time}
+            {msg.editedAt ? "editado · " : ""}{formatMessageTime(msg)}
           </span>
           {isMe && (
             <span

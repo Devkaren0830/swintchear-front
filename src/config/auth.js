@@ -1,11 +1,10 @@
 import instance from "./axios";
 
 const authConfig = {
-  login: async (phoneNumber, countryCode, deliveryMethod, email) => {
+  login: async (phoneNumber, countryCode, deliveryMethod) => {
     try {
       const payload = { phoneNumber, countryCode };
       if (deliveryMethod) payload.deliveryMethod = deliveryMethod;
-      if (email) payload.email = email;
       const response = await instance.post("/send-otp", payload, {
         skipAuth: true,
       });

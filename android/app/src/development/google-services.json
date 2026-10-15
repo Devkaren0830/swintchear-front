@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1081121607272",
+    "project_id": "swintchear",
+    "storage_bucket": "swintchear.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1081121607272:android:9236138ebaa64af7e235dd",
+        "android_client_info": {
+          "package_name": "com.switchear.dev"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAMRVgomBCULS-2A_wpiMz21anv-QaRd2U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

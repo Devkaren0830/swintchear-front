@@ -897,3 +897,241 @@
 .email-field-wrapper:focus-within .email-icon {
   color: #F59E0B;
 }
+
+/* ══════════════════════════════════════════════
+   Add Account — Sessions List
+   ══════════════════════════════════════════════ */
+
+.add-account-sessions {
+  margin-bottom: 8px;
+}
+
+.add-account-sessions-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.add-account-sessions-eyebrow {
+  color: #34d399;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+
+.add-account-sessions-header h2 {
+  margin: 5px 0 6px;
+  font-size: 20px;
+  color: var(--text-primary);
+}
+
+.add-account-sessions-header p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.add-account-session-list {
+  display: grid;
+  gap: 8px;
+}
+
+.add-account-session {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  transition: all 0.2s ease;
+}
+
+.add-account-session:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(148, 163, 184, 0.25);
+}
+
+.add-account-session.current {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.add-account-session-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10b981, #06b6d4);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.add-account-session-info {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+
+.add-account-session-info strong,
+.add-account-session-info span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.add-account-session-info strong {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.add-account-session-info span,
+.add-account-session-info em {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.add-account-session-info em {
+  color: #34d399;
+}
+
+.add-account-session-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.add-account-session-switch {
+  padding: 6px 10px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  color: #6ee7b7;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.add-account-session-switch:hover {
+  background: rgba(16, 185, 129, 0.22);
+}
+
+.add-account-session-remove {
+  padding: 6px 8px;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: 8px;
+  background: transparent;
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.add-account-session-remove:hover {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.add-account-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.add-account-divider::before,
+.add-account-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(148, 163, 184, 0.15);
+}
+
+.add-account-new-btn {
+  width: 100%;
+  padding: 12px;
+  border: 1px dashed rgba(16, 185, 129, 0.5);
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.06);
+  color: #6ee7b7;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.add-account-new-btn:hover {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.7);
+}
+
+.add-account-new-btn span {
+  margin-right: 5px;
+  font-size: 16px;
+  vertical-align: -1px;
+}
+
+.add-account-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+  padding: 8px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.add-account-back-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+.add-account-back-chat {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.add-account-back-chat:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+@media (max-width: 480px) {
+  .add-account-session {
+    flex-wrap: wrap;
+  }
+
+  .add-account-session-actions {
+    width: 100%;
+    justify-content: flex-end;
+    margin-top: 4px;
+  }
+}

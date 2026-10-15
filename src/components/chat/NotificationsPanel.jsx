@@ -7,7 +7,13 @@ const WORKSPACES = [
 ];
 
 const NOTIFICATION_DAY_LABELS = {
-  mon: "Lun", tue: "Mar", mié: "Mié", jue: "Jue", vie: "Vie", sáb: "Sáb", dom: "Dom",
+  mon: "Lun",
+  tue: "Mar",
+  wed: "Mié",
+  thu: "Jue",
+  fri: "Vie",
+  sat: "Sáb",
+  sun: "Dom",
 };
 const NOTIFICATION_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -19,6 +25,7 @@ export default function NotificationsPanel({
   onUpdate,
   onToggleDay,
   onSave,
+  error,
   onClose,
 }) {
   if (!isOpen) return null;
@@ -80,6 +87,11 @@ export default function NotificationsPanel({
                 />
               </label>
             </div>
+            {error && (
+              <div className="sw-notifications-error" role="alert">
+                {error}
+              </div>
+            )}
             <button
               type="button"
               className="sw-btn sw-btn-primary sw-notifications-save"

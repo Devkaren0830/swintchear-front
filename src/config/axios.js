@@ -41,7 +41,7 @@ instance.interceptors.response.use(
   (response) => response,
   (error) => {
     const status = error?.response?.status;
-    if (status === 401) {
+    if (status === 401 && error.config?.skipAuth !== true) {
       // Token expirado o inválido: limpiar y redirigir al inicio
       try {
         localStorage.removeItem("sw_token");

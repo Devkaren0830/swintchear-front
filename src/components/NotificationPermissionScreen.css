@@ -1,0 +1,243 @@
+.push-onboarding {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: max(24px, env(safe-area-inset-top)) 20px
+    max(24px, env(safe-area-inset-bottom));
+  color: var(--text-primary);
+  background:
+    radial-gradient(circle at 50% 35%, rgba(52, 211, 153, 0.17), transparent 38%),
+    var(--app-backdrop);
+}
+
+.push-onboarding-card {
+  width: min(100%, 460px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 30px 28px 24px;
+  text-align: center;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 30px;
+  box-shadow: var(--card-shadow), var(--glass-shadow);
+  animation: fadeInUp 0.45s ease both;
+}
+
+.push-onboarding-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.push-onboarding-logo {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  color: #fff;
+  background: var(--accent-gradient);
+  border-radius: 12px;
+}
+
+.push-onboarding-logo svg {
+  width: 20px;
+  height: 20px;
+}
+
+.push-onboarding-illustration {
+  position: relative;
+  display: grid;
+  width: 178px;
+  height: 178px;
+  place-items: center;
+  margin: 25px 0 20px;
+}
+
+.push-onboarding-orbit {
+  position: absolute;
+  border: 1px solid rgba(52, 211, 153, 0.17);
+  border-radius: 50%;
+}
+
+.push-onboarding-orbit-outer {
+  inset: 0;
+}
+
+.push-onboarding-orbit-inner {
+  inset: 15px;
+  background: rgba(52, 211, 153, 0.05);
+}
+
+.push-onboarding-bell {
+  display: grid;
+  width: 94px;
+  height: 94px;
+  place-items: center;
+  color: #fff;
+  background: var(--accent-gradient);
+  border-radius: 30px;
+  box-shadow: 0 16px 40px var(--accent-glow);
+  transform: rotate(-7deg);
+}
+
+.push-onboarding-bell svg {
+  width: 43px;
+  height: 43px;
+  stroke-width: 1.8;
+}
+
+.push-onboarding-message {
+  position: absolute;
+  right: 2px;
+  bottom: 14px;
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  color: var(--accent-color);
+  background: var(--surface-1);
+  border: 1px solid var(--border-color);
+  border-radius: 17px;
+  box-shadow: var(--card-shadow);
+}
+
+.push-onboarding-message svg {
+  width: 23px;
+  height: 23px;
+}
+
+.push-onboarding-eyebrow {
+  color: var(--accent-color);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+
+.push-onboarding-card h1 {
+  max-width: 360px;
+  margin-top: 10px;
+  font-size: clamp(25px, 6vw, 32px);
+  font-weight: 800;
+  letter-spacing: -1px;
+  line-height: 1.15;
+}
+
+.push-onboarding-description {
+  max-width: 360px;
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.push-onboarding-privacy {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 20px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.push-onboarding-privacy svg {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  color: var(--accent-color);
+}
+
+.push-onboarding-allow,
+.push-onboarding-skip {
+  width: 100%;
+  min-height: 52px;
+  border-radius: 15px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.push-onboarding-allow {
+  margin-top: 26px;
+  color: #fff;
+  background: var(--accent-gradient);
+  border: 0;
+  box-shadow: 0 9px 24px var(--accent-glow);
+}
+
+.push-onboarding-skip {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid var(--border-color);
+}
+
+.push-onboarding-allow:hover:not(:disabled),
+.push-onboarding-skip:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.push-onboarding-allow:disabled,
+.push-onboarding-skip:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.push-onboarding-footnote {
+  margin-top: 15px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.push-onboarding-error {
+  width: 100%;
+  margin-top: 16px;
+  padding: 11px 13px;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.24);
+  border-radius: 12px;
+  font-size: 12px;
+  text-align: left;
+}
+
+@media (max-height: 720px) {
+  .push-onboarding-card {
+    padding-top: 20px;
+  }
+
+  .push-onboarding-illustration {
+    width: 138px;
+    height: 138px;
+    margin: 16px 0 12px;
+  }
+
+  .push-onboarding-bell {
+    width: 76px;
+    height: 76px;
+    border-radius: 25px;
+  }
+
+  .push-onboarding-bell svg {
+    width: 35px;
+    height: 35px;
+  }
+}
+
+@media (max-width: 380px) {
+  .push-onboarding-card {
+    padding-right: 20px;
+    padding-left: 20px;
+    border-radius: 24px;
+  }
+}

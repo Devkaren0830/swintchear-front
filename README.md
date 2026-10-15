@@ -35,12 +35,25 @@ Vite selecciona automáticamente las URLs según el modo:
 Si cambias de entorno, no necesitas modificar el código; solo ejecuta el
 comando correspondiente. Estas variables no deben contener credenciales.
 
+### Bloqueo de la aplicación
+
+En el chat, abre **Configuración → Seguridad de la aplicación** para activar
+una contraseña de al menos 4 caracteres. Se solicitará al abrir o recargar la
+aplicación y al salir de una sesión protegida. No sustituye la verificación de
+cuenta por código OTP.
+
+El backend guarda un hash bcrypt en `UserAppSecurity`, asociado a la cuenta;
+al desactivar la protección, se elimina ese registro. La verificación de
+desbloqueo requiere conexión con el backend. Si se olvida la contraseña,
+contacta al administrador para borrar el registro de esa cuenta en la base de
+datos. La configuración no reemplaza la seguridad del dispositivo.
+
 ### Aplicaciones separadas
 
 Para generar las aplicaciones Android separadas:
 
 ```bash
-# Desarrollo: com.switchear.dev, usa localhost
+# Desarrollo: com.switchear.dev, usa el backend de desarrollo
 npm run android:dev
 
 # Producción: com.switchear.app, usa Render
@@ -52,6 +65,35 @@ distintos, por lo que pueden instalarse simultáneamente. El APK de desarrollo
 se genera con `assembleDevelopmentDebug`. La variante de producción usa
 `assembleProductionRelease` y debe firmarse con el keystore real antes de
 distribuirla.
+
+### Notificaciones push en Android
+
+Las notificaciones push usan Firebase Cloud Messaging (FCM). Para habilitarlas:
+
+1. Crea o selecciona un proyecto de Firebase y registra dos aplicaciones
+   Android con los identificadores `com.switchear.dev` y `com.switchear.app`.
+   Descarga el archivo para cada aplicación y guárdalos con el nombre exacto
+   `google-services.json` en `android/app/src/development/` y
+   `android/app/src/production/`, respectivamente. No los renombres con sufijos
+   como `(1)`.
+2. En Firebase, habilita Firebase Cloud Messaging API (HTTP v1) y crea una
+   cuenta de servicio con permiso para enviar mensajes de FCM. Configura en el
+   entorno del backend `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` y
+   `FIREBASE_PRIVATE_KEY` (con saltos de línea escapados como `\n`), o
+   `FIREBASE_SERVICE_ACCOUNT` con el JSON completo de la cuenta de servicio.
+   Estas credenciales privadas van únicamente en el backend, nunca en la app.
+3. Compila e instala de nuevo la variante deseada. Al iniciar sesión en Android,
+   acepta el permiso de notificaciones. Android crea el canal **Mensajes**.
+
+El backend registra cada token push asociado a la cuenta autenticada y envía
+una notificación cuando llega un mensaje nuevo de WhatsApp, con el nombre del
+remitente y una vista previa del texto (o el tipo de medio recibido). La tabla
+de tokens se crea automáticamente al iniciar el backend. El endpoint
+`/api/health` indica si las credenciales de FCM están configuradas.
+
+Sin el archivo de Firebase del cliente, el backend no podrá obtener un token
+FCM del teléfono; sin las credenciales de servicio del backend, no se enviarán
+notificaciones.
 
 ## Generar la aplicación Android
 

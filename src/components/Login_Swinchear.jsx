@@ -1,31 +1,11 @@
-import React, { useState, useRef, useEffect } from "react";
-import { countries, API_URL } from "../constants.js";
+import { useState, useRef, useEffect } from "react";
+import { countries } from "../constants.js";
 import authConfig from "../config/auth.js";
+import { useCooldown, getRetryAfterMs } from "../services/authRateLimit.js";
+import BlockedAccountSupport from "./BlockedAccountSupport.jsx";
 
 /* ── Métodos de envío del OTP ──────────────────────────────────── */
 const DELIVERY_METHODS = [
-  {
-    id: "email",
-    label: "Correo",
-    icon: (
-      <svg
-        viewBox="0 0 24 24"
-        width="22"
-        height="22"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <rect x="2" y="4" width="20" height="16" rx="2" />
-        <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-      </svg>
-    ),
-    color: "#F59E0B",
-    bgColor: "rgba(245, 158, 11, 0.1)",
-    borderColor: "rgba(245, 158, 11, 0.3)",
-  },
   {
     id: "whatsapp",
     label: "WhatsApp",
@@ -43,7 +23,7 @@ const DELIVERY_METHODS = [
 /**
  * Login — Paso 1
  * El usuario ingresa su número de WhatsApp, elige el canal de envío
- * (WhatsApp / Telegram / Correo) y se le envía un OTP.
+ * (WhatsApp) y se le envía un OTP.
  *
  * Props:
  *   onSuccess({ phoneNumber, selectedCountry, deliveryMethod }) — se llama cuando el OTP fue enviado
@@ -55,8 +35,14 @@ function Login({ onSuccess }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
-  const [deliveryMethod, setDeliveryMethod] = useState("email");
-  const [email, setEmail] = useState("");
+  const [supportMode, setSupportMode] = useState(false);
+  const [deliveryMethod, setDeliveryMethod] = useState("whatsapp");
+  const {
+    seconds: cooldownSeconds,
+    isActive: onCooldown,
+    startCooldown,
+    clearCooldown,
+  } = useCooldown();
 
   const dropdownRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -95,26 +81,23 @@ function Login({ onSuccess }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (onCooldown) return;
     if (phoneNumber.length < selectedCountry.maxLength - 2) return;
-
-    // Validar email si el método es correo
-    if (deliveryMethod === "email") {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!email || !emailRegex.test(email)) {
-        setError("Ingresa un correo electrónico válido");
-        return;
-      }
-    }
 
     setIsLoading(true);
     setError("");
 
     authConfig
-      .login(phoneNumber, selectedCountry.code, deliveryMethod, email)
+      .login(phoneNumber, selectedCountry.code, deliveryMethod)
       .then((data) => {
         setIsLoading(false);
         if (data.success) {
-          onSuccess({ phoneNumber, selectedCountry, deliveryMethod });
+          clearCooldown();
+          onSuccess({
+            phoneNumber,
+            selectedCountry,
+            deliveryMethod,
+          });
         } else {
           setError(
             data.message || "Error al enviar el código de verificación.",
@@ -123,10 +106,24 @@ function Login({ onSuccess }) {
       })
       .catch((err) => {
         setIsLoading(false);
+        const status = err.response?.status;
         const serverMsg = err.response?.data?.message;
+
+        // 429: el backend indica cuánto esperar → activa el cooldown local
+        if (status === 429) {
+          const waitMs = getRetryAfterMs(err);
+          if (waitMs > 0) startCooldown(waitMs);
+        }
+
         setError(
-          serverMsg || "Error en el servidor. Intenta de nuevo más tarde.",
+          serverMsg ||
+            (status === 503
+              ? "No se pudo enviar el código. Intenta de nuevo en unos segundos."
+              : "Error en el servidor. Intenta de nuevo más tarde."),
         );
+        if (status === 403 && /bloquead/i.test(serverMsg || "")) {
+          setSupportMode(true);
+        }
       });
   };
 
@@ -135,6 +132,15 @@ function Login({ onSuccess }) {
       c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.code.includes(searchQuery),
   );
+
+  if (supportMode) {
+    return (
+      <BlockedAccountSupport
+        phone={`${selectedCountry.code}${phoneNumber}`}
+        onBack={() => setSupportMode(false)}
+      />
+    );
+  }
 
   return (
     <div className="slide slide-phone" style={{ opacity: 1, minWidth: "100%" }}>
@@ -154,6 +160,15 @@ function Login({ onSuccess }) {
           </svg>
           <span>{error}</span>
         </div>
+      )}
+      {error && /bloquead/i.test(error) && (
+        <button
+          type="button"
+          className="blocked-account-support-link"
+          onClick={() => setSupportMode(true)}
+        >
+          Contactar a soporte
+        </button>
       )}
 
       <div className="form-header">
@@ -312,46 +327,13 @@ function Login({ onSuccess }) {
           </div>
         </div>
 
-        {/* ── Campo de email (solo si selecciona correo) ─────────── */}
-        {deliveryMethod === "email" && (
-          <div className="email-field-section">
-            <span className="field-label">Correo Electrónico</span>
-            <div className="email-field-wrapper">
-              <span className="email-icon">
-                <svg
-                  viewBox="0 0 24 24"
-                  width="18"
-                  height="18"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="2" y="4" width="20" height="16" rx="2" />
-                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-                </svg>
-              </span>
-              <input
-                type="email"
-                className="email-input"
-                placeholder="ejemplo@correo.com"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (error) setError("");
-                }}
-                required
-              />
-            </div>
-          </div>
-        )}
-
         <button
           type="submit"
           className="confirm-btn"
           disabled={
-            isLoading || phoneNumber.length < selectedCountry.maxLength - 2
+            isLoading ||
+            onCooldown ||
+            phoneNumber.length < selectedCountry.maxLength - 2
           }
         >
           {isLoading ? (
@@ -359,6 +341,8 @@ function Login({ onSuccess }) {
               <div className="spinner" />
               <span>Enviando código...</span>
             </>
+          ) : onCooldown ? (
+            <span>Reintentar en {cooldownSeconds}s</span>
           ) : (
             <>
               <span>Confirmar Número</span>

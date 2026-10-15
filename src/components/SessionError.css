@@ -1,0 +1,143 @@
+.session-error-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: max(24px, env(safe-area-inset-top)) 20px
+    max(24px, env(safe-area-inset-bottom));
+  color: var(--text-primary);
+  background:
+    radial-gradient(circle at 50% 35%, rgba(52, 211, 153, 0.14), transparent 38%),
+    var(--app-backdrop);
+}
+
+.session-error-card {
+  width: min(100%, 440px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px;
+  text-align: center;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 28px;
+  box-shadow: var(--card-shadow), var(--glass-shadow);
+  animation: fadeInUp 0.45s ease both;
+}
+
+.session-error-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.session-error-logo {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  color: #fff;
+  background: var(--accent-gradient);
+  border-radius: 12px;
+}
+
+.session-error-logo svg {
+  width: 20px;
+  height: 20px;
+}
+
+.session-error-icon {
+  display: grid;
+  width: 76px;
+  height: 76px;
+  place-items: center;
+  margin: 30px 0 20px;
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.18);
+  border-radius: 24px;
+}
+
+.session-error-icon svg {
+  width: 34px;
+  height: 34px;
+  stroke-width: 1.8;
+}
+
+.session-error-eyebrow {
+  color: var(--accent-color);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+
+.session-error-card h1 {
+  margin-top: 9px;
+  font-size: clamp(22px, 5vw, 27px);
+  font-weight: 800;
+  letter-spacing: -0.7px;
+  line-height: 1.2;
+}
+
+.session-error-description {
+  max-width: 340px;
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.session-error-button {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 26px;
+  padding: 12px 18px;
+  color: #fff;
+  background: var(--accent-gradient);
+  border: 0;
+  border-radius: 15px;
+  box-shadow: 0 9px 24px var(--accent-glow);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.session-error-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px var(--accent-glow);
+}
+
+.session-error-button:active {
+  transform: translateY(0);
+}
+
+.session-error-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.session-error-hint {
+  margin-top: 16px;
+  color: var(--text-subtle);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .session-error-card {
+    padding: 24px 20px;
+    border-radius: 24px;
+  }
+}

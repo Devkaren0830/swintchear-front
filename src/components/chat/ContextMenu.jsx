@@ -1,4 +1,4 @@
-import React from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 const WORKSPACES = [
   { id: "personal", name: "Personal", icon: "👤" },
@@ -17,13 +17,35 @@ export default function ContextMenu({
   onOpenNotifications,
   onClose,
 }) {
+  const menuRef = useRef(null);
+  const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+  const [position, setPosition] = useState({
+    left: contextMenu?.x ?? 8,
+    top: contextMenu?.y ?? 8,
+  });
+
+  useLayoutEffect(() => {
+    if (!contextMenu) return;
+    const menu = menuRef.current;
+    if (!menu) return;
+    const bounds = menu.getBoundingClientRect();
+    setPosition({
+      left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - bounds.width - 8)),
+      top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - bounds.height - 8)),
+    });
+  }, [contextMenu, contextMenu?.x, contextMenu?.y, moveMenuOpen]);
+
   if (!contextMenu) return null;
 
   const isGroup = contextMenu.type === "group";
   const item = contextMenu.contact;
 
   return (
-    <div className="sw-context-menu" style={{ top: contextMenu.y, left: contextMenu.x }}>
+    <div
+      ref={menuRef}
+      className="sw-context-menu"
+      style={{ top: position.top, left: position.left }}
+    >
       {contextMenu.type === "user" ? (
         <>
           <button className="sw-context-menu-option" onClick={() => { onClose(); onChangePhoto(); }}>
@@ -48,8 +70,13 @@ export default function ContextMenu({
         </>
       ) : (
         <>
-          <div className="sw-context-menu-has-submenu">
-            <button className="sw-context-menu-option">
+          <div className={`sw-context-menu-has-submenu ${moveMenuOpen ? "is-open" : ""}`}>
+            <button
+              className="sw-context-menu-option"
+              type="button"
+              aria-expanded={moveMenuOpen}
+              onClick={() => setMoveMenuOpen((open) => !open)}
+            >
               <span className="sw-context-menu-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
                   <path d="M4 12h16M14 6l6 6-6 6" />
@@ -66,6 +93,7 @@ export default function ContextMenu({
                   key={ws.id}
                   className={`sw-context-menu-option ${item?.workspace === ws.id ? "active" : ""}`}
                   data-workspace={ws.id}
+                  type="button"
                   onClick={() => isGroup ? onMoveGroupToWorkspace(item, ws.id) : onMoveToWorkspace(item, ws.id)}
                 >
                   <span className="sw-context-menu-icon">{ws.icon}</span>

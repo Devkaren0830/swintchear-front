@@ -1,7 +1,8 @@
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { API_URL } from "../constants.js";
 import authConfig from "../config/auth.js";
 import { activateSession } from "../services/sessionStore.js";
+import BlockedAccountSupport from "./BlockedAccountSupport.jsx";
 
 /**
  * VerificarCodigo — Paso 2
@@ -10,7 +11,7 @@ import { activateSession } from "../services/sessionStore.js";
  * Props:
  *   phoneNumber      {string}  — número sin código de país
  *   selectedCountry  {object}  — { code, name, flag, ... }
- *   deliveryMethod   {string}  — "whatsapp" | "telegram" | "email"
+ *   deliveryMethod   {string}  — "whatsapp"
  *   onSuccess(token) {fn}      — se llama con el JWT cuando la verificación es correcta
  *   onGoBack()       {fn}      — regresa al paso 1
  */
@@ -34,16 +35,6 @@ const DELIVERY_INFO = {
     ),
     color: "#0088CC",
   },
-  email: {
-    label: "Correo Electrónico",
-    icon: (
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="2" y="4" width="20" height="16" rx="2" />
-        <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-      </svg>
-    ),
-    color: "#F59E0B",
-  },
 };
 
 function VerificarCodigo({
@@ -56,9 +47,10 @@ function VerificarCodigo({
   const deliveryInfo = DELIVERY_INFO[deliveryMethod] || DELIVERY_INFO.whatsapp;
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [timer, setTimer] = useState(59);
-  const [canResend, setCanResend] = useState(false);
+  const canResend = timer <= 0;
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [supportMode, setSupportMode] = useState(false);
 
   const otpRefs = useRef([]);
 
@@ -71,10 +63,7 @@ function VerificarCodigo({
 
   // Cuenta regresiva para reenvío
   useEffect(() => {
-    if (timer <= 0) {
-      setCanResend(true);
-      return;
-    }
+    if (timer <= 0) return undefined;
     const interval = setInterval(() => setTimer((p) => p - 1), 1000);
     return () => clearInterval(interval);
   }, [timer]);
@@ -104,7 +93,12 @@ function VerificarCodigo({
       })
       .catch((err) => {
         setIsLoading(false);
-        setError(err.response?.data?.message || "Error de red al verificar el código.");
+        const message =
+          err.response?.data?.message || "Error de red al verificar el código.";
+        setError(message);
+        if (err.response?.status === 403 && /bloquead/i.test(message)) {
+          setSupportMode(true);
+        }
       });
   };
 
@@ -150,7 +144,6 @@ function VerificarCodigo({
   const handleResend = () => {
     if (!canResend) return;
     setTimer(59);
-    setCanResend(false);
     setOtp(["", "", "", "", "", ""]);
     setError("");
     if (otpRefs.current[0]) otpRefs.current[0].focus();
@@ -158,7 +151,11 @@ function VerificarCodigo({
     fetch(`${API_URL}/send-otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ countryCode: selectedCountry.code, phoneNumber }),
+      body: JSON.stringify({
+        countryCode: selectedCountry.code,
+        phoneNumber,
+        deliveryMethod,
+      }),
     })
       .then(async (res) => {
         const data = await res.json();
@@ -167,6 +164,15 @@ function VerificarCodigo({
       })
       .catch(() => setError("Error de red al reenviar el código."));
   };
+
+  if (supportMode) {
+    return (
+      <BlockedAccountSupport
+        phone={`${selectedCountry.code}${phoneNumber}`}
+        onBack={() => setSupportMode(false)}
+      />
+    );
+  }
 
   return (
     <div className="slide slide-otp" style={{ opacity: 1, minWidth: "100%" }}>
@@ -186,6 +192,15 @@ function VerificarCodigo({
           </svg>
           <span>{error}</span>
         </div>
+      )}
+      {error && /bloquead/i.test(error) && (
+        <button
+          type="button"
+          className="blocked-account-support-link"
+          onClick={() => setSupportMode(true)}
+        >
+          Contactar a soporte
+        </button>
       )}
 
       <div className="form-header">
