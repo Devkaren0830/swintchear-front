@@ -701,41 +701,69 @@ function WhatsAppManager({
           <>
             {/* Admin: ingresar teléfono para generar código */}
             {adminToken && showAdminPhoneInput && (
-              <div className="whatsapp-qr-section">
-                <h3>Conectar con código</h3>
-                <p>
-                  Ingresa el número de WhatsApp que quieres vincular como bot
-                  central (con código de país).
-                </p>
-                <div className="phone-field-wrapper" style={{ margin: "16px 0" }}>
+              <div className="whatsapp-qr-section whatsapp-code-setup">
+                <div className="whatsapp-code-setup-heading">
+                  <span className="whatsapp-code-setup-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.63 2.62a2 2 0 0 1-.45 2.11L8 9.74a16 16 0 0 0 6 6l1.29-1.29a2 2 0 0 1 2.11-.45c.84.3 1.72.51 2.62.63a2 2 0 0 1 1.98 2.29Z" />
+                    </svg>
+                  </span>
+                  <span className="whatsapp-code-setup-eyebrow">VINCULACIÓN SEGURA</span>
+                  <h3>Conecta el WhatsApp central</h3>
+                  <p>
+                    Escribe el número de la cuenta que vas a vincular. Incluye
+                    el código de país para generar tu código de conexión.
+                  </p>
+                </div>
+                <label className="whatsapp-phone-label" htmlFor="admin-whatsapp-phone">
+                  Número de WhatsApp
+                </label>
+                <div className="phone-field-wrapper whatsapp-phone-field">
                   <input
+                    id="admin-whatsapp-phone"
                     type="tel"
                     className="phone-input"
                     placeholder="+573001234567"
+                    autoComplete="tel"
+                    inputMode="tel"
                     value={adminPhone}
                     onChange={(e) => {
                       setAdminPhone(e.target.value);
                       if (error) setError("");
                     }}
-                    style={{ paddingLeft: "14px", width: "100%" }}
                   />
                 </div>
+                <small className="whatsapp-phone-hint">
+                  Ejemplo: +57 seguido de tu número de celular
+                </small>
                 <div className="whatsapp-actions">
                   <button
                     type="button"
-                    className="sw-btn sw-btn-primary"
+                    className="sw-btn whatsapp-generate-code"
                     onClick={startAdminCode}
                     disabled={busy || !adminPhone.trim()}
                   >
-                    {pairingLoading ? "Generando..." : "Generar código"}
+                    {pairingLoading ? (
+                      <>
+                        <span className="whatsapp-button-spinner" aria-hidden="true" />
+                        Generando código...
+                      </>
+                    ) : (
+                      <>
+                        Generar código
+                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <path d="M5 12h14m-6-6 6 6-6 6" />
+                        </svg>
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
-                    className="sw-btn sw-btn-secondary"
+                    className="sw-btn whatsapp-change-method"
                     onClick={() => handlePickMethod("qr")}
                     disabled={busy}
                   >
-                    Cambiar a QR
+                    Usar código QR
                   </button>
                 </div>
               </div>
