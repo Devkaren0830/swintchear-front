@@ -74,27 +74,33 @@ export default function GroupMessageBubble({
           {msg.type === "audio" && msg.audio ? (
             <audio controls src={msg.audio} style={{ maxWidth: "240px" }} />
           ) : msg.type === "image" && msg.images ? (
-            (Array.isArray(msg.images) ? msg.images : [msg.images]).map((img, j) => (
-              <img key={j} src={img} alt="" style={{ maxWidth: "240px", borderRadius: "10px", cursor: "pointer", display: "block" }} onClick={() => setLightboxImg(img)} />
-            ))
+            <>
+              {(Array.isArray(msg.images) ? msg.images : [msg.images]).map((img, j) => (
+                <img key={j} src={img} alt="" style={{ maxWidth: "240px", borderRadius: "10px", cursor: "pointer", display: "block" }} onClick={() => setLightboxImg(img)} />
+              ))}
+              {msg.text && <p className="sw-file-caption">{msg.text}</p>}
+            </>
           ) : msg.type === "file" && msg.files ? (
-            (Array.isArray(msg.files) ? msg.files : []).map((file, fi) => (
-              <a key={fi} href={file.url} target="_blank" rel="noopener noreferrer" style={{
-                display: "flex", alignItems: "center", gap: "8px",
-                padding: "8px 12px", background: "rgba(255,255,255,0.06)",
-                borderRadius: "8px", textDecoration: "none", color: "#e2e8f0",
-                marginBottom: "4px",
-              }}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20" style={{ flexShrink: 0 }}>
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                </svg>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: "13px", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</div>
-                  <div style={{ fontSize: "11px", opacity: 0.6 }}>{formatFileSize(file.size)}</div>
-                </div>
-              </a>
-            ))
+            <>
+              {(Array.isArray(msg.files) ? msg.files : []).map((file, fi) => (
+                <a key={fi} href={file.url} target="_blank" rel="noopener noreferrer" style={{
+                  display: "flex", alignItems: "center", gap: "8px",
+                  padding: "8px 12px", background: "rgba(255,255,255,0.06)",
+                  borderRadius: "8px", textDecoration: "none", color: "#e2e8f0",
+                  marginBottom: "4px",
+                }}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20" style={{ flexShrink: 0 }}>
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: "13px", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</div>
+                    <div style={{ fontSize: "11px", opacity: 0.6 }}>{formatFileSize(file.size)}</div>
+                  </div>
+                </a>
+              ))}
+              {msg.text && <p className="sw-file-caption">{msg.text}</p>}
+            </>
           ) : (
             <span className="sw-group-bubble-text">{msg.text}</span>
           )}

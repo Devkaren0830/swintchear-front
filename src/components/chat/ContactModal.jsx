@@ -1,5 +1,3 @@
-import React from "react";
-
 const WORKSPACES = [
   { id: "personal", name: "Personal", icon: "👤" },
   { id: "work", name: "Trabajo", icon: "💼" },

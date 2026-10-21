@@ -180,6 +180,7 @@ function MessageBubble({
                   setLightboxImg(msg.image || (msg.images && msg.images[0]))
                 }
               />
+              {msg.text && <p className="sw-file-caption">{msg.text}</p>}
             </div>
           ) : msg.type === "video" &&
             (msg.video ||
@@ -223,6 +224,7 @@ function MessageBubble({
                   </div>
                 </a>
               ))}
+              {msg.text && <p className="sw-file-caption">{msg.text}</p>}
             </div>
           ) : (
             <span className="sw-group-bubble-text">{msg.text}</span>

@@ -7,6 +7,7 @@ import WhatsAppManager from "./WhatsAppManager.jsx";
 import NotificationsPanel from "./chat/NotificationsPanel.jsx";
 import ContextMenu from "./chat/ContextMenu.jsx";
 import ContactModal from "./chat/ContactModal.jsx";
+import EmojiPicker from "./chat/EmojiPicker.jsx";
 import DeleteContactConfirmModal from "./chat/DeleteContactConfirmModal.jsx";
 import LeaveGroupConfirmModal from "./chat/LeaveGroupConfirmModal.jsx";
 import NewConversationModal from "./chat/NewConversationModal.jsx";
@@ -71,10 +72,15 @@ const mapContactRow = (contact, userPhone) => ({
     ? `${contact.name || contact.phone} (Yo)`
     : (contact.name || contact.phone),
   phone: contact.phone,
+  accountStatus: contact.account_status || null,
+  isBlockedByMe: contact.is_blocked_by_me === true || Number(contact.is_blocked_by_me) === 1,
+  hasReported: contact.has_reported === true || Number(contact.has_reported) === 1,
   avatar: (contact.name || "U").substring(0, 2).toUpperCase(),
   status: "offline",
   unread: contact.unread_count || 0,
-  lastMsg: contact.last_message || "",
+  lastMsg: contact.last_message_type === "file"
+    ? "📎 Archivo"
+    : (contact.last_message || ""),
   lastMessageAt: contact.last_message_time || null,
   lastMsgFrom: contact.last_message_sender === userPhone ? "me" : "them",
   lastMsgRead: !!contact.last_message_read,
@@ -372,6 +378,8 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
   // Estados para envío de imágenes
   const [imagePreviews, setImagePreviews] = useState([]);
+  const [pendingFiles, setPendingFiles] = useState([]);
+  const [filesLoading, setFilesLoading] = useState(false);
   const [lightboxImg, setLightboxImg] = useState(null);
   const fileInputRef = useRef(null);
 
@@ -449,6 +457,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const groupTypingTimeoutsRef = useRef({});
   const myGroupTypingTimeoutRef = useRef(null);
   const [groupInput, setGroupInput] = useState("");
+  const [contactSafetySaving, setContactSafetySaving] = useState(false);
+  const [contactSafetyError, setContactSafetyError] = useState("");
+  const [contactActionsOpen, setContactActionsOpen] = useState(false);
+  const [contactSafetyDialogAction, setContactSafetyDialogAction] = useState(null);
+  const [contactSafetyReason, setContactSafetyReason] = useState("");
   const groupInputRef = useRef(null);
   const [groupReaders, setGroupReaders] = useState({}); // { messageId: [{user_phone, name}] }
   const [showReadersFor, setShowReadersFor] = useState(null); // messageId para mostrar readers
@@ -1044,6 +1057,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
           let preview = msg.text;
           if (msg.type === "audio") preview = "🎤 Mensaje de voz";
           else if (msg.type === "image") preview = "🖼️ Foto";
+          else if (msg.type === "file") preview = "📎 Archivo";
           
           const newContact = {
             id: sender,
@@ -1072,6 +1086,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
             let preview = msg.text;
             if (msg.type === "audio") preview = "🎤 Mensaje de voz";
             else if (msg.type === "image") preview = "🖼️ Foto";
+            else if (msg.type === "file") preview = "📎 Archivo";
             return {
               ...c,
               ...(msg.contactName && (!c.name || c.name === c.phone)
@@ -1226,7 +1241,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
             avatar: (msg.contactName || contactPhone).substring(0, 2).toUpperCase(),
             status: "offline",
             unread: from === "them" && activeIdRef.current !== contactPhone ? 1 : 0,
-            lastMsg: msg.text || (msg.type === "audio" ? "🎤 Audio" : "📎 Archivo"),
+            lastMsg: msg.type === "file" ? "📎 Archivo" : msg.text || (msg.type === "audio" ? "🎤 Audio" : ""),
             lastMessageAt: createdAt,
             lastMsgFrom: from,
             lastMsgRead: from === "them" && activeIdRef.current === contactPhone,
@@ -1240,7 +1255,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
           ...(msg.contactName && (!contact.name || contact.name === contact.phone)
             ? { name: msg.contactName, avatar: msg.contactName.substring(0, 2).toUpperCase() }
             : {}),
-          lastMsg: msg.text || (msg.type === "audio" ? "🎤 Audio" : "📎 Archivo"),
+          lastMsg: msg.type === "file" ? "📎 Archivo" : msg.text || (msg.type === "audio" ? "🎤 Audio" : ""),
           lastMessageAt: createdAt,
           lastMsgFrom: from,
           lastMsgRead: from === "them" && activeIdRef.current === contactPhone,
@@ -1642,6 +1657,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               audio: msg.audio,
               images: msg.images,
               videos: msg.videos,
+              files: msg.files,
               createdAt: msg.createdAt || new Date().toISOString(),
             },
           ],
@@ -1656,7 +1672,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
           const isFromMe = from === "me";
           return {
             ...g,
-            lastMsg: msg.text || (msg.type === "audio" ? "🎤 Audio" : msg.type === "image" ? "🖼️ Imagen" : ""),
+            lastMsg: msg.type === "file" ? "📎 Archivo" : msg.text || (msg.type === "audio" ? "🎤 Audio" : msg.type === "image" ? "🖼️ Imagen" : ""),
             lastMessageAt: msg.createdAt || Date.now(),
             lastMsgFrom: from,
             time: msg.time,
@@ -1689,6 +1705,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               audio: msg.audio,
               images: msg.images,
               videos: msg.videos,
+              files: msg.files,
               createdAt: msg.createdAt || new Date().toISOString(),
             },
           ],
@@ -2145,6 +2162,8 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
   /* Al abrir conversación: emitir load_history */
   const openContact = (contact) => {
+    setPendingFiles([]);
+    setContactActionsOpen(false);
     setContactModalOpen(false);
     setActiveId(contact.phone);
     setActiveGroupId(null);
@@ -2200,6 +2219,8 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
   /* Al abrir conversación de grupo */
   const openGroup = (group) => {
+    setPendingFiles([]);
+    setContactActionsOpen(false);
     setActiveGroupId(group.groupId);
     initialScrollTargetRef.current = {
       type: "group",
@@ -2286,10 +2307,15 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
   /* Enviar mensaje a grupo */
   const sendGroupMessage = () => {
-    if (!groupInput.trim() || !activeGroupId) return;
+    if (filesLoading) return;
+    if ((!groupInput.trim() && pendingFiles.length === 0) || !activeGroupId) return;
 
     // Si estamos editando un mensaje
     if (editingMsg) {
+      if (pendingFiles.length > 0) {
+        showToast("Cancela la edición antes de adjuntar un archivo.");
+        return;
+      }
       // Actualizar localmente INMEDIATAMENTE
       const now = new Date();
       const editedAt = now.toISOString();
@@ -2318,8 +2344,19 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       messageCount: (groupMessages[activeGroupId] ?? []).length,
     };
 
+    if (pendingFiles.length > 0) {
+      socket.emit("send_group_message", {
+        groupId: activeGroupId,
+        senderPhone: phone,
+        text: groupInput.trim(),
+        type: "file",
+        files: pendingFiles,
+        replyToId: replyToMsg?.id || undefined,
+      });
+      setReplyToMsg(null);
+      setPendingFiles([]);
     // Si estamos respondiendo a un mensaje
-    if (replyToMsg) {
+    } else if (replyToMsg) {
       socket.emit("send_group_message", {
         groupId: activeGroupId,
         senderPhone: phone,
@@ -2507,6 +2544,9 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                 id: c.phone,
                 name: c.name || c.phone,
                 phone: c.phone,
+                accountStatus: c.accountStatus || null,
+                isBlockedByMe: false,
+                hasReported: false,
                 avatar: (c.name || "U").substring(0, 2).toUpperCase(),
                 status: onlineUsersRef.current.includes(c.phone)
                   ? "online"
@@ -2528,12 +2568,21 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   };
 
   const sendMessage = () => {
+    if (filesLoading) return;
     const text = input.trim();
 
-    if (!text || !activeId) return;
+    if ((!text && pendingFiles.length === 0) || !activeId) return;
+    if (activeContact?.isBlockedByMe) {
+      showToast("Desbloquea a este usuario para enviarle mensajes.");
+      return;
+    }
 
     // Si estamos editando un mensaje
     if (editingMsg) {
+      if (pendingFiles.length > 0) {
+        showToast("Cancela la edición antes de adjuntar un archivo.");
+        return;
+      }
       // Actualizar localmente INMEDIATAMENTE
       const now = new Date();
       const editedAt = now.toISOString();
@@ -2573,9 +2622,13 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       senderPhone: phone,
       receiverPhone: activeId,
       text,
+      ...(pendingFiles.length > 0
+        ? { type: "file", files: pendingFiles }
+        : {}),
       clientMessageId,
       replyToId: replyToMsg?.id || undefined,
     });
+    if (pendingFiles.length > 0) setPendingFiles([]);
 
     if (replyToMsg) setReplyToMsg(null);
 
@@ -2781,6 +2834,10 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
   const sendVoiceMessage = () => {
     if (!audioURL || !activeId) return;
+    if (activeContact?.isBlockedByMe) {
+      showToast("Desbloquea a este usuario para enviarle mensajes.");
+      return;
+    }
 
     ensureContactSaved(activeId);
     setIsAudioLoading(true);
@@ -2868,14 +2925,18 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
   const sendImageMessages = () => {
     if (imagePreviews.length === 0 || !activeId) return;
+    if (activeContact?.isBlockedByMe) {
+      showToast("Desbloquea a este usuario para enviarle mensajes.");
+      return;
+    }
 
     ensureContactSaved(activeId);
 
-    imagePreviews.forEach((img) => {
+    imagePreviews.forEach((img, index) => {
       socket.emit("send_message", {
         senderPhone: phone,
         receiverPhone: activeId,
-        text: "",
+        text: index === 0 ? input.trim() : "",
         type: "image",
         images: [img],
         clientMessageId: globalThis.crypto?.randomUUID?.()
@@ -2884,44 +2945,43 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     });
 
     setImagePreviews([]);
+    setInput("");
   };
 
   // ── Enviar archivos ───────────────────────────────────────────────
   const handleFileSelect = (e) => {
     const selectedFiles = Array.from(e.target.files || []);
-    if (selectedFiles.length === 0) return;
-
-    selectedFiles.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const base64 = reader.result;
-        const isGroup = !!activeGroupId;
-
-        if (isGroup) {
-          socket.emit("send_group_message", {
-            groupId: activeGroupId,
-            senderPhone: phone,
-            text: file.name,
-            type: "file",
-            files: [{ name: file.name, base64, size: file.size, mimeType: file.type }],
-          });
-        } else if (activeId) {
-          ensureContactSaved(activeId);
-          socket.emit("send_message", {
-            senderPhone: phone,
-            receiverPhone: activeId,
-            text: file.name,
-            type: "file",
-            files: [{ name: file.name, base64, size: file.size, mimeType: file.type }],
-            clientMessageId: globalThis.crypto?.randomUUID?.()
-              || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          });
-        }
-      };
-      reader.readAsDataURL(file);
-    });
-
     e.target.value = "";
+    if (selectedFiles.length === 0) return;
+    if (editingMsg) {
+      showToast("Cancela la edición antes de adjuntar un archivo.");
+      return;
+    }
+
+    setFilesLoading(true);
+    Promise.all(
+      selectedFiles.map((file) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve({
+          name: file.name,
+          base64: reader.result,
+          size: file.size,
+          mimeType: file.type,
+        });
+        reader.onerror = () => reject(reader.error || new Error("No se pudo leer el archivo."));
+        reader.readAsDataURL(file);
+      })),
+    )
+      .then((files) => setPendingFiles((current) => [...current, ...files]))
+      .catch((err) => {
+        console.error("No se pudieron preparar los archivos:", err);
+        showToast("No se pudieron cargar los archivos seleccionados.");
+      })
+      .finally(() => setFilesLoading(false));
+  };
+
+  const removePendingFile = (index) => {
+    setPendingFiles((files) => files.filter((_, fileIndex) => fileIndex !== index));
   };
 
   const formatFileSize = (bytes) => {
@@ -2969,6 +3029,59 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         console.error("Error al guardar contacto en la sesión:", err);
       })
       .finally(() => setSavingContact(false));
+  };
+
+  const handleContactSafetyAction = async (action, reason = "") => {
+    if (!activeContact) return;
+
+    setContactSafetyError("");
+    setContactSafetySaving(true);
+    const path = `/contacts/${encodeURIComponent(activeContact.phone)}`;
+    try {
+      if (action === "block") {
+        await instance.patch(`${path}/block`, { reason });
+        setContacts((current) =>
+          current.map((contact) =>
+            contact.phone === activeContact.phone
+              ? { ...contact, isBlockedByMe: true }
+              : contact,
+          ),
+        );
+        showToast("Usuario bloqueado. Ya no podrán enviarse mensajes.");
+      } else if (action === "unblock") {
+        await instance.delete(`${path}/block`);
+        setContacts((current) =>
+          current.map((contact) =>
+            contact.phone === activeContact.phone
+              ? { ...contact, isBlockedByMe: false }
+              : contact,
+          ),
+        );
+        showToast("Usuario desbloqueado.");
+      } else if (action === "report") {
+        await instance.post(`${path}/reports`, { reason });
+        setContacts((current) =>
+          current.map((contact) =>
+            contact.phone === activeContact.phone
+              ? { ...contact, hasReported: true }
+              : contact,
+          ),
+        );
+        showToast("Reporte enviado. Gracias por avisarnos.");
+      }
+      setContactSafetyError("");
+      setContactSafetyDialogAction(null);
+      setContactSafetyReason("");
+      setContactActionsOpen(false);
+    } catch (err) {
+      console.error("No se pudo completar la acción de seguridad:", err);
+      const message =
+        err.response?.data?.message || "No se pudo completar la acción. Intenta de nuevo.";
+      setContactSafetyError(message);
+      showToast(message);
+    } finally {
+      setContactSafetySaving(false);
+    }
   };
 
   const openContactModal = () => {
@@ -3136,6 +3249,9 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                   ? `${contact.name || contact.phone} (Yo)`
                   : contact.name,
                 phone: contact.phone,
+                accountStatus: contact.accountStatus || null,
+                isBlockedByMe: false,
+                hasReported: false,
                 avatar: contact.avatar,
                 status: onlineUsersRef.current.includes(contact.phone)
                   ? "online"
@@ -3162,6 +3278,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
           }
 
           // Abrir conversación
+          setPendingFiles([]);
           setActiveId(contact.phone);
           setActiveGroupId(null);
           initialScrollTargetRef.current = {
@@ -4178,6 +4295,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       />
 
       <ContactModal
+        key={contactModalOpen ? activeContact?.phone || "contact" : "closed"}
         isOpen={contactModalOpen}
         contact={activeContact}
         name={contactModalName}
@@ -4188,6 +4306,93 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
         onSave={handleSaveContactToSession}
         onClose={() => setContactModalOpen(false)}
       />
+      {contactSafetyDialogAction && activeContact && (
+        <div
+          className="sw-contact-modal-overlay"
+          onClick={() => {
+            if (!contactSafetySaving) setContactSafetyDialogAction(null);
+          }}
+        >
+          <form
+            className="sw-contact-safety-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sw-contact-safety-dialog-title"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const reason = contactSafetyReason.trim();
+              if (reason.length >= 3 && reason.length <= 500) {
+                void handleContactSafetyAction(contactSafetyDialogAction, reason);
+              }
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="sw-contact-safety-dialog-header">
+              <span className={`sw-contact-safety-dialog-icon ${contactSafetyDialogAction}`} aria-hidden="true">
+                {contactSafetyDialogAction === "block" ? "!" : "⚑"}
+              </span>
+              <div>
+                <h3 id="sw-contact-safety-dialog-title">
+                  {contactSafetyDialogAction === "block" ? "Bloquear usuario" : "Reportar usuario"}
+                </h3>
+                <p>{activeContact.name} · {activeContact.phone}</p>
+              </div>
+              <button
+                type="button"
+                className="sw-contact-modal-close"
+                aria-label="Cerrar"
+                onClick={() => setContactSafetyDialogAction(null)}
+                disabled={contactSafetySaving}
+              >
+                ×
+              </button>
+            </div>
+            <label className="sw-contact-safety-form" htmlFor="sw-contact-safety-reason">
+              <span>
+                {contactSafetyDialogAction === "block"
+                  ? "¿Por qué quieres bloquear a este usuario?"
+                  : "¿Por qué quieres reportar a este usuario?"}
+              </span>
+              <textarea
+                id="sw-contact-safety-reason"
+                value={contactSafetyReason}
+                onChange={(event) => setContactSafetyReason(event.target.value)}
+                placeholder="Describe brevemente el motivo."
+                minLength={3}
+                maxLength={500}
+                rows={4}
+                required
+                autoFocus
+              />
+            </label>
+            <div className="sw-contact-safety-form-footer">
+              <small>{contactSafetyReason.trim().length}/500</small>
+              <div>
+                <button
+                  type="button"
+                  className="sw-contact-safety-cancel"
+                  onClick={() => setContactSafetyDialogAction(null)}
+                  disabled={contactSafetySaving}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className={`sw-contact-safety-submit ${contactSafetyDialogAction}`}
+                  disabled={contactSafetySaving || contactSafetyReason.trim().length < 3}
+                >
+                  {contactSafetySaving
+                    ? "Enviando…"
+                    : contactSafetyDialogAction === "block"
+                      ? "Confirmar bloqueo"
+                      : "Enviar reporte"}
+                </button>
+              </div>
+            </div>
+            {contactSafetyError && <p className="sw-contact-safety-error" role="alert">{contactSafetyError}</p>}
+          </form>
+        </div>
+      )}
 
       <DeleteContactConfirmModal
         isOpen={deleteConfirmOpen}
@@ -4224,6 +4429,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               <button
                 className="sw-back-btn"
                 onClick={() => {
+                  setPendingFiles([]);
                   setSidebarOpen(true);
                   setActiveId(null);
                   activeIdRef.current = null;
@@ -4317,6 +4523,82 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                     <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
                   </svg>
                 </button>
+                <div className="sw-contact-actions-menu-wrap">
+                  <button
+                    type="button"
+                    className={`sw-icon-btn sw-contact-actions-toggle ${contactActionsOpen ? "active" : ""}`}
+                    title="Más opciones"
+                    aria-label="Más opciones de la conversación"
+                    aria-haspopup="menu"
+                    aria-expanded={contactActionsOpen}
+                    onClick={() => setContactActionsOpen((open) => !open)}
+                  >
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <circle cx="5" cy="12" r="1.8" />
+                      <circle cx="12" cy="12" r="1.8" />
+                      <circle cx="19" cy="12" r="1.8" />
+                    </svg>
+                  </button>
+                  {contactActionsOpen && (
+                    <div
+                      className="sw-contact-actions-menu"
+                      role="menu"
+                      aria-label="Seguridad y privacidad"
+                      onBlur={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget)) {
+                          setContactActionsOpen(false);
+                        }
+                      }}
+                    >
+                      <p className="sw-contact-actions-menu-title">Seguridad y privacidad</p>
+                      {activeContact.isBlockedByMe && (
+                        <p className="sw-contact-actions-menu-status" role="status">
+                          Bloqueaste a este usuario
+                        </p>
+                      )}
+                      {activeContact.hasReported && (
+                        <p className="sw-contact-actions-menu-reported" role="status">
+                          Ya reportaste esta cuenta
+                        </p>
+                      )}
+                      {activeContact.accountStatus === "active" && activeContact.phone !== phone && (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className={activeContact.isBlockedByMe ? "unblock" : "block"}
+                            disabled={contactSafetySaving}
+                            onClick={() => {
+                              setContactActionsOpen(false);
+                              setContactSafetyError("");
+                              if (activeContact.isBlockedByMe) {
+                                void handleContactSafetyAction("unblock");
+                              } else {
+                                setContactSafetyReason("");
+                                setContactSafetyDialogAction("block");
+                              }
+                            }}
+                          >
+                            {activeContact.isBlockedByMe ? "Desbloquear usuario" : "Bloquear usuario"}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="report"
+                            onClick={() => {
+                              setContactActionsOpen(false);
+                              setContactSafetyError("");
+                              setContactSafetyReason("");
+                              setContactSafetyDialogAction("report");
+                            }}
+                          >
+                            {activeContact.hasReported ? "Actualizar reporte" : "Reportar usuario"}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -4718,8 +5000,39 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               </div>
             )}
 
+            {activeContact.isBlockedByMe && (
+              <div className="sw-chat-blocked-notice" role="status">
+                <span>Bloqueaste a {activeContact.name}. No puedes enviarle mensajes.</span>
+                <button
+                  type="button"
+                  onClick={() => handleContactSafetyAction("unblock")}
+                  disabled={contactSafetySaving}
+                >
+                  {contactSafetySaving ? "Procesando…" : "Desbloquear"}
+                </button>
+              </div>
+            )}
+            {(pendingFiles.length > 0 || filesLoading) && (
+              <div className="sw-pending-files" aria-live="polite">
+                {filesLoading && <span className="sw-pending-files-loading">Preparando archivos…</span>}
+                {pendingFiles.map((file, index) => (
+                  <span className="sw-pending-file" key={`${file.name}-${index}`}>
+                    <i className="ri-attachment-2" aria-hidden="true" />
+                    <span title={file.name}>{file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => removePendingFile(index)}
+                      aria-label={`Quitar ${file.name}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
             {/* Input de mensaje */}
-            <div className="sw-chat-input-bar">
+            <div className={`sw-chat-input-bar ${activeContact.isBlockedByMe ? "is-blocked" : ""}`}>
               {imagePreviews.length > 0 ? (
                 <div className="sw-image-preview-bar">
                   <div className="sw-image-preview-grid">
@@ -4774,6 +5087,22 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                       />
                     </label>
                   </div>
+                  <div className="sw-image-preview-caption">
+                    <EmojiPicker
+                      onSelect={(emoji) => {
+                        setInput((value) => `${value}${emoji}`);
+                        requestAnimationFrame(() => inputRef.current?.focus());
+                      }}
+                    />
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      className="sw-chat-input"
+                      placeholder="Añade un mensaje (opcional)..."
+                      value={input}
+                      onChange={(event) => setInput(event.target.value)}
+                    />
+                  </div>
                   <div className="sw-image-preview-actions">
                     <span className="sw-image-preview-count">
                       {imagePreviews.length} imagen
@@ -4788,6 +5117,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                     <button
                       className="sw-btn sw-btn-primary"
                       onClick={sendImageMessages}
+                      disabled={activeContact.isBlockedByMe}
                     >
                       <svg
                         viewBox="0 0 24 24"
@@ -4959,12 +5289,19 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                       <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
                     </svg>
                   </button>
+                  <EmojiPicker
+                    onSelect={(emoji) => {
+                      setInput((value) => `${value}${emoji}`);
+                      requestAnimationFrame(() => inputRef.current?.focus());
+                    }}
+                  />
                   <input
                     ref={inputRef}
                     type="text"
                     className="sw-chat-input"
-                    placeholder="Escribe un mensaje..."
+                    placeholder={filesLoading ? "Preparando archivo..." : "Escribe un mensaje..."}
                     value={input}
+                    disabled={activeContact.isBlockedByMe || filesLoading}
                     onChange={(e) => {
                       setInput(e.target.value);
                       notifyTyping();
@@ -4994,10 +5331,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                         ✕ Cancelar
                       </button>
                     </div>
-                  ) : input.trim() ? (
+                  ) : input.trim() || pendingFiles.length > 0 ? (
                     <button
                       className="sw-send-btn active"
                       onClick={sendMessage}
+                      disabled={filesLoading || activeContact.isBlockedByMe}
                     >
                       <svg
                         viewBox="0 0 24 24"
@@ -5264,6 +5602,24 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                 >✕</button>
               </div>
             )}
+            {(pendingFiles.length > 0 || filesLoading) && (
+              <div className="sw-pending-files" aria-live="polite">
+                {filesLoading && <span className="sw-pending-files-loading">Preparando archivos…</span>}
+                {pendingFiles.map((file, index) => (
+                  <span className="sw-pending-file" key={`${file.name}-${index}`}>
+                    <i className="ri-attachment-2" aria-hidden="true" />
+                    <span title={file.name}>{file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => removePendingFile(index)}
+                      aria-label={`Quitar ${file.name}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="sw-chat-input-bar">
               <input
                 id="group-doc-file-input"
@@ -5294,12 +5650,19 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                   <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
                 </svg>
               </button>
+              <EmojiPicker
+                onSelect={(emoji) => {
+                  setGroupInput((value) => `${value}${emoji}`);
+                  requestAnimationFrame(() => groupInputRef.current?.focus());
+                }}
+              />
               <input
                 ref={groupInputRef}
                 type="text"
                 className="sw-chat-input"
-                placeholder="Escribe un mensaje..."
+                placeholder={filesLoading ? "Preparando archivo..." : "Escribe un mensaje..."}
                 value={groupInput}
+                disabled={filesLoading}
                 onChange={(e) => {
                   setGroupInput(e.target.value);
                   const isEditing = !!editingMsg;
@@ -5363,7 +5726,11 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                   </button>
                 </div>
               ) : (
-                <button className={`sw-send-btn ${groupInput.trim() ? "active" : ""}`} onClick={sendGroupMessage} disabled={!groupInput.trim()}>
+                <button
+                  className={`sw-send-btn ${groupInput.trim() || pendingFiles.length > 0 ? "active" : ""}`}
+                  onClick={sendGroupMessage}
+                  disabled={filesLoading || (!groupInput.trim() && pendingFiles.length === 0)}
+                >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
                     <line x1="22" y1="2" x2="11" y2="13" />
                     <polygon points="22 2 15 22 11 13 2 9 22 2" />
