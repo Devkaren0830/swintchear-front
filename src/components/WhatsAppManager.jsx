@@ -19,7 +19,6 @@ function WhatsAppManager({
   isOpen,
   onClose,
   inline,
-  adminToken = null,
   registeredPhone = "",
   apiClient = instance,
 }) {
@@ -35,9 +34,6 @@ function WhatsAppManager({
   const [attemptsExhausted, setAttemptsExhausted] = useState(false);
   // El backend avisa por socket con code: "PAIRING_EXPIRED"
   const [pairingExpired, setPairingExpired] = useState(false);
-  // Teléfono para generar código de vinculación (admin)
-  const [adminPhone, setAdminPhone] = useState("");
-  const [showAdminPhoneInput, setShowAdminPhoneInput] = useState(false);
 
   const pairingLoadingRef = useRef(false);
   const connectLoadingRef = useRef(false);
@@ -73,9 +69,7 @@ function WhatsAppManager({
   const fetchStatus = async () => {
     try {
       setError("");
-      const res = adminToken
-        ? await apiClient.get("/whatsapp-qr", { headers: { Authorization: adminToken } })
-        : await apiClient.get("/me/whatsapp/status");
+      const res = await apiClient.get("/me/whatsapp/status");
 
       setStatus(res.data.status || "disconnected");
       setQrCode(res.data.qr || null);
@@ -198,12 +192,6 @@ function WhatsAppManager({
     if (busyRef.current || pairingLoadingRef.current || connectLoadingRef.current) return;
     setPairingExpired(false);
     setError("");
-    // Admin: si ya tiene teléfono guardado, regenerar directo; si no, mostrar input
-    if (adminToken) {
-      if (adminPhone.trim()) return startAdminCode();
-      setShowAdminPhoneInput(true);
-      return;
-    }
     return startCode();
   };
 
@@ -217,82 +205,11 @@ function WhatsAppManager({
     setError("");
     setMode(nextMode);
     if (nextMode) localStorage.setItem("whatsappAuthMode", nextMode);
-    // Admin: para código, mostrar input de teléfono; para QR, forzar conexión
-    if (adminToken) {
-      if (nextMode === "code") {
-        setShowAdminPhoneInput(true);
-        setPairingCode(null);
-        setQrCode(null);
-        setStatus("disconnected");
-      } else {
-        setShowAdminPhoneInput(false);
-        startAdminQr();
-      }
-      return;
-    }
     if (nextMode === "code") startCode();
     else startQr();
   };
 
-  // Admin: forzar reconexión / regenerar QR vía endpoint central
-  const startAdminQr = async () => {
-    setConnectLoading(true);
-    connectLoadingRef.current = true;
-    setError("");
-    try {
-      const res = await apiClient.post(
-        "/whatsapp-connect",
-        {},
-        { headers: { Authorization: adminToken } },
-      );
-      setStatus(res.data.status || "connecting");
-      setQrCode(res.data.qr || null);
-      setPairingCode(null);
-    } catch (err) {
-      console.error("Error forzando reconexión admin:", err);
-      setError(err?.response?.data?.error || "No se pudo iniciar la conexión.");
-      setStatus("disconnected");
-    } finally {
-      setConnectLoading(false);
-      connectLoadingRef.current = false;
-    }
-  };
-
-  // Admin: generar código de vinculación con el teléfono proporcionado
-  const startAdminCode = async () => {
-    const phone = adminPhone.trim();
-    if (!phone.startsWith("+") || phone.length < 8) {
-      setError("Ingresa un teléfono con código de país (ej: +573001234567).");
-      return;
-    }
-    setPairingLoading(true);
-    pairingLoadingRef.current = true;
-    setError("");
-    try {
-      const res = await apiClient.post(
-        "/whatsapp-pairing-code",
-        { phone },
-        { headers: { Authorization: adminToken } },
-      );
-      setPairingCode(res.data.pairingCode || null);
-      setQrCode(null);
-      setStatus("waiting_pairing_code");
-      setPairingExpired(false);
-      setShowAdminPhoneInput(false);
-    } catch (err) {
-      console.error("Error generando código admin:", err);
-      setPairingCode(null);
-      setStatus("disconnected");
-      setError(err?.response?.data?.error || "No se pudo generar el código.");
-    } finally {
-      setPairingLoading(false);
-      pairingLoadingRef.current = false;
-    }
-  };
-
-  // Regenerar a mano: el admin fuerza reconexión; el usuario fuerza un QR nuevo.
   const regenerateQr = () => {
-    if (adminToken) return startAdminQr();
     staleCyclesRef.current = 0;
     return startQr(true);
   };
@@ -329,20 +246,7 @@ function WhatsAppManager({
       setQrCode(null);
       setPairingExpired(false);
       setCountdown(0);
-      if (adminToken) {
-        await apiClient.post(
-          "/whatsapp-logout",
-          {},
-          { headers: { Authorization: adminToken } },
-        );
-        // Tras reiniciar, admin vuelve a elegir método
-        setMode(null);
-        localStorage.removeItem("whatsappAuthMode");
-        setShowAdminPhoneInput(false);
-        setAdminPhone("");
-      } else {
-        await apiClient.post("/me/whatsapp/logout", { forgetMethod });
-      }
+      await apiClient.post("/me/whatsapp/logout", { forgetMethod });
       attemptsRef.current = 0;
       lastCredRef.current = "";
       staleCyclesRef.current = 0;
@@ -374,7 +278,7 @@ function WhatsAppManager({
   // Aviso de código expirado (evento user_whatsapp con code: PAIRING_EXPIRED).
   // Llega por socket para no depender del polling de 5s.
   useEffect(() => {
-    if (!isOpen || adminToken) return;
+    if (!isOpen) return;
     const handleUserWhatsApp = (payload) => {
       if (payload?.code !== "PAIRING_EXPIRED") return;
       setPairingExpired(true);
@@ -385,7 +289,7 @@ function WhatsAppManager({
     };
     socket.on("user_whatsapp", handleUserWhatsApp);
     return () => socket.off("user_whatsapp", handleUserWhatsApp);
-  }, [isOpen, adminToken]);
+  }, [isOpen]);
 
   // Apertura: reiniciar contadores, leer estado y hacer polling
   useEffect(() => {
@@ -396,11 +300,6 @@ function WhatsAppManager({
         staleCyclesRef.current = 0;
         setAttemptsExhausted(false);
         setCountdown(0);
-        // Admin siempre empieza viendo los dos botones de método
-        if (adminToken) {
-          setMode(null);
-          setShowAdminPhoneInput(false);
-        }
         fetchStatus();
       };
       const initialFetch = setTimeout(bootstrap, 0);
@@ -426,7 +325,7 @@ function WhatsAppManager({
 
   // Nueva credencial visible → reiniciar contador, ciclos vencidos y intentos
   useEffect(() => {
-    if (!isOpen || adminToken || !cred || cred === lastCredRef.current) return;
+    if (!isOpen || !cred || cred === lastCredRef.current) return;
     lastCredRef.current = cred;
     attemptsRef.current = 0;
     staleCyclesRef.current = 0;
@@ -434,11 +333,11 @@ function WhatsAppManager({
     // El código de vinculación NO corre contra reloj visible: dura ~2 minutos
     // y no se renueva solo. El countdown es exclusivo del QR.
     setCountdown(mode === "code" ? 0 : ttl);
-  }, [isOpen, adminToken, cred, ttl, mode]);
+  }, [isOpen, cred, ttl, mode]);
 
   // Máquina de estados: genera o renueva cuando el contador llega a cero
   useEffect(() => {
-    if (!isOpen || adminToken || !mode) return;
+    if (!isOpen || !mode) return;
     if (
       ["loading", "connecting", "reconnecting", "connected", "phone_mismatch"].includes(status)
     ) {
@@ -479,7 +378,7 @@ function WhatsAppManager({
     }
     setCountdown(ttl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, adminToken, mode, status, countdown, cred]);
+  }, [isOpen, mode, status, countdown, cred]);
 
   if (!isOpen) return null;
 
@@ -604,7 +503,7 @@ function WhatsAppManager({
         )}
 
         {/* ── Agotaron los reintentos ── */}
-        {!adminToken && attemptsExhausted && (
+        {attemptsExhausted && (
           <div className="whatsapp-disconnected">
             <div className="whatsapp-status-icon warning">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -665,17 +564,15 @@ function WhatsAppManager({
                 <div className="qr-container">
                   <img src={qrCode} alt="WhatsApp QR Code" />
                 </div>
-                {!adminToken && (
-                  <div className="whatsapp-countdown" aria-live="polite">
-                    {countdown > 0 ? (
-                      <>
-                        Se renueva en <strong>{countdown}s</strong>
-                      </>
-                    ) : (
-                      "Renovando QR..."
-                    )}
-                  </div>
-                )}
+                <div className="whatsapp-countdown" aria-live="polite">
+                  {countdown > 0 ? (
+                    <>
+                      Se renueva en <strong>{countdown}s</strong>
+                    </>
+                  ) : (
+                    "Renovando QR..."
+                  )}
+                </div>
                 <div className="whatsapp-actions">
                   <button className="sw-btn sw-btn-secondary" onClick={regenerateQr} disabled={busy}>
                     {connectLoading ? "Generando..." : "Regenerar QR"}
@@ -699,76 +596,6 @@ function WhatsAppManager({
         {/* ── MODO CÓDIGO ── */}
         {activeMode === "code" && !attemptsExhausted && (
           <>
-            {/* Admin: ingresar teléfono para generar código */}
-            {adminToken && showAdminPhoneInput && (
-              <div className="whatsapp-qr-section whatsapp-code-setup">
-                <div className="whatsapp-code-setup-heading">
-                  <span className="whatsapp-code-setup-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.63 2.62a2 2 0 0 1-.45 2.11L8 9.74a16 16 0 0 0 6 6l1.29-1.29a2 2 0 0 1 2.11-.45c.84.3 1.72.51 2.62.63a2 2 0 0 1 1.98 2.29Z" />
-                    </svg>
-                  </span>
-                  <span className="whatsapp-code-setup-eyebrow">VINCULACIÓN SEGURA</span>
-                  <h3>Conecta el WhatsApp central</h3>
-                  <p>
-                    Escribe el número de la cuenta que vas a vincular. Incluye
-                    el código de país para generar tu código de conexión.
-                  </p>
-                </div>
-                <label className="whatsapp-phone-label" htmlFor="admin-whatsapp-phone">
-                  Número de WhatsApp
-                </label>
-                <div className="phone-field-wrapper whatsapp-phone-field">
-                  <input
-                    id="admin-whatsapp-phone"
-                    type="tel"
-                    className="phone-input"
-                    placeholder="+573001234567"
-                    autoComplete="tel"
-                    inputMode="tel"
-                    value={adminPhone}
-                    onChange={(e) => {
-                      setAdminPhone(e.target.value);
-                      if (error) setError("");
-                    }}
-                  />
-                </div>
-                <small className="whatsapp-phone-hint">
-                  Ejemplo: +57 seguido de tu número de celular
-                </small>
-                <div className="whatsapp-actions">
-                  <button
-                    type="button"
-                    className="sw-btn whatsapp-generate-code"
-                    onClick={startAdminCode}
-                    disabled={busy || !adminPhone.trim()}
-                  >
-                    {pairingLoading ? (
-                      <>
-                        <span className="whatsapp-button-spinner" aria-hidden="true" />
-                        Generando código...
-                      </>
-                    ) : (
-                      <>
-                        Generar código
-                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                          <path d="M5 12h14m-6-6 6 6-6 6" />
-                        </svg>
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="sw-btn whatsapp-change-method"
-                    onClick={() => handlePickMethod("qr")}
-                    disabled={busy}
-                  >
-                    Usar código QR
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Código expirado: solo queda pedir otro. */}
             {pairingExpired && (
               <div className="whatsapp-qr-section">
@@ -899,7 +726,6 @@ function WhatsAppManager({
         {activeMode === "code" &&
           !attemptsExhausted &&
           !pairingExpired &&
-          !(adminToken && showAdminPhoneInput) &&
           status !== "reconnecting" &&
           !["loading", "connected", "phone_mismatch", "waiting_qr", "waiting_pairing_code"].includes(
             status,
