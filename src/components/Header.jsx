@@ -357,7 +357,6 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const [audioURL, setAudioURL] = useState(null);
   const [incomingAudioUrl, setIncomingAudioUrl] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [error, setError] = useState(null);
   const [isAudioLoading, setIsAudioLoading] = useState(false);
   const [isAudioRecording, setIsAudioRecording] = useState(false);
   const [audioUploadProgress, setAudioUploadProgress] = useState(0);
@@ -372,7 +371,12 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const [transcriptions, setTranscriptions] = useState({});
   const audioRef = useRef(null);
   const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
+  const recordingSessionRef = useRef(0);
+  const audioBlobRef = useRef(null);
+  const audioObjectUrlRef = useRef(null);
+  const recordingTargetRef = useRef(null);
+  const pendingAudioSendRef = useRef(false);
+  const audioSendTimeoutRef = useRef(null);
   const recordingIntervalRef = useRef(null);
   const isProcessingQueueRef = useRef(false);
 
@@ -943,7 +947,12 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   };
 
   const handleMessageError = ({ error }) => {
-    alert(error); // O usa tu toast personalizado
+    if (pendingAudioSendRef.current) {
+      pendingAudioSendRef.current = false;
+      clearTimeout(audioSendTimeoutRef.current);
+      setIsAudioLoading(false);
+    }
+    showToast(error || "No se pudo enviar el mensaje. Intenta de nuevo.");
   };
 
   const contactsRef = useRef(contacts);
@@ -1108,6 +1117,20 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
     // Escuchar confirmación de mensaje enviado
     const handleMessageSent = (msg) => {
+      if (msg.type === "audio" && pendingAudioSendRef.current) {
+        pendingAudioSendRef.current = false;
+        clearTimeout(audioSendTimeoutRef.current);
+        setIsAudioLoading(false);
+        audioBlobRef.current = null;
+        recordingTargetRef.current = null;
+        if (audioObjectUrlRef.current) {
+          URL.revokeObjectURL(audioObjectUrlRef.current);
+          audioObjectUrlRef.current = null;
+        }
+        setAudioURL(null);
+        setRecordingTime(0);
+      }
+
       const receiver = msg.receiverPhone;
       const from = msg.senderPhone === phone ? "me" : "them";
       const createdAt = msg.createdAt || new Date().toISOString();
@@ -1688,6 +1711,20 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     };
 
     const handleGroupMessageSent = (msg) => {
+      if (msg.type === "audio" && pendingAudioSendRef.current) {
+        pendingAudioSendRef.current = false;
+        clearTimeout(audioSendTimeoutRef.current);
+        setIsAudioLoading(false);
+        audioBlobRef.current = null;
+        recordingTargetRef.current = null;
+        if (audioObjectUrlRef.current) {
+          URL.revokeObjectURL(audioObjectUrlRef.current);
+          audioObjectUrlRef.current = null;
+        }
+        setAudioURL(null);
+        setRecordingTime(0);
+      }
+
       const groupId = msg.groupId;
       setGroupMessages((prev) => {
         const history = prev[groupId] ?? [];
@@ -1922,8 +1959,6 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     socket.on("message_edited", handleMessageEdited);
     socket.on("message_deleted", handleMessageDeleted);
     socket.on("message_replied", handleMessageReplied);
-    socket.on("message_error", handleMessageError);
-
     console.log("✅ Handlers de grupos registrados");
 
     return () => {
@@ -1941,7 +1976,6 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       socket.off("message_edited", handleMessageEdited);
       socket.off("message_deleted", handleMessageDeleted);
       socket.off("message_replied", handleMessageReplied);
-      socket.off("message_error", handleMessageError);
       socket.off("group_updated", handleGroupUpdated);
       socket.off("group_messages_read", handleGroupMessagesRead);
       mounted = false;
@@ -2440,29 +2474,6 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     }
   };
 
-  /* Enviar audio a grupo */
-  const sendGroupAudio = async (audioBlob) => {
-    if (!activeGroupId || !audioBlob) return;
-
-    const formData = new FormData();
-    formData.append("audio", audioBlob, "audio.webm");
-
-    try {
-      const res = await instance.post("/upload/audio", formData);
-      if (res.data?.success) {
-        socket.emit("send_group_message", {
-          groupId: activeGroupId,
-          senderPhone: phone,
-          text: "",
-          type: "audio",
-          audio: res.data.url,
-        });
-      }
-    } catch (err) {
-      console.error("Error al subir audio:", err);
-    }
-  };
-
   /* Salir de un grupo */
   const leaveGroup = async (groupId) => {
     try {
@@ -2753,57 +2764,98 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
   /* ── Grabadora de voz ─────────────────────────────────────── */
   const startRecording = async () => {
+    let stream;
     try {
-      setError(null);
-      const stream = await navigator.mediaDevices.getUserMedia({
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        throw new Error("Este navegador no permite grabar mensajes de voz.");
+      }
+
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
         },
       });
-      const mimeType = [
-        "audio/webm;codecs=opus",
-        "audio/webm",
-        "audio/ogg;codecs=opus",
-        "audio/ogg",
-      ].find((candidate) => MediaRecorder.isTypeSupported(candidate));
-      const mediaRecorder = new MediaRecorder(
-        stream,
-        mimeType ? { mimeType } : undefined,
-      );
+      const audioTracks = stream.getAudioTracks();
+      if (audioTracks.length === 0 || audioTracks.every((track) => !track.enabled)) {
+        throw new Error("No se detectó un micrófono disponible.");
+      }
+
+      const mimeType = typeof MediaRecorder.isTypeSupported === "function"
+        ? [
+            "audio/webm;codecs=opus",
+            "audio/webm",
+            "audio/ogg;codecs=opus",
+            "audio/ogg",
+            "audio/mp4",
+          ].find((candidate) => MediaRecorder.isTypeSupported(candidate))
+        : undefined;
+      const mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       mediaRecorderRef.current = mediaRecorder;
-      audioChunksRef.current = [];
+      const recordingSession = ++recordingSessionRef.current;
+      const audioChunks = [];
+      audioBlobRef.current = null;
+      recordingTargetRef.current = activeGroupIdRef.current
+        ? { type: "group", id: activeGroupIdRef.current }
+        : activeIdRef.current
+          ? { type: "direct", id: activeIdRef.current }
+          : null;
 
       mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+        if (e.data.size > 0) audioChunks.push(e.data);
       };
 
       mediaRecorder.onstop = () => {
-        const blob = new Blob(audioChunksRef.current, {
-          type: mediaRecorder.mimeType || mimeType || "audio/webm",
-        });
-        if (blob.size === 0) {
-          setError("La grabación quedó vacía. Intenta grabar el audio de nuevo.");
+        try {
+          if (recordingSession !== recordingSessionRef.current) return;
+          const blob = new Blob(audioChunks, {
+            type: mediaRecorder.mimeType || mimeType || "audio/webm",
+          });
+          if (blob.size === 0) {
+            recordingTargetRef.current = null;
+            showToast("La grabación quedó vacía. Revisa el micrófono e inténtalo de nuevo.");
+            return;
+          }
+          audioBlobRef.current = blob;
+          const url = URL.createObjectURL(blob);
+          audioObjectUrlRef.current = url;
+          setAudioURL(url);
+        } finally {
           stream.getTracks().forEach((track) => track.stop());
-          return;
         }
-        const url = URL.createObjectURL(blob);
-        setAudioURL(url);
+      };
+
+      mediaRecorder.onerror = (event) => {
+        if (recordingSession !== recordingSessionRef.current) return;
+        console.error("Error durante la grabación:", event.error);
         stream.getTracks().forEach((track) => track.stop());
+        clearInterval(recordingIntervalRef.current);
+        setIsRecording(false);
+        recordingTargetRef.current = null;
+        showToast("Falló la grabación. Comprueba el permiso del micrófono e inténtalo de nuevo.");
       };
 
       mediaRecorder.start(250);
       setIsRecording(true);
       setRecordingTime(0);
       setAudioURL(null);
+      if (audioObjectUrlRef.current) {
+        URL.revokeObjectURL(audioObjectUrlRef.current);
+        audioObjectUrlRef.current = null;
+      }
 
       recordingIntervalRef.current = setInterval(() => {
         setRecordingTime((p) => p + 1);
       }, 1000);
     } catch (err) {
+      stream?.getTracks().forEach((track) => track.stop());
       console.error("No se pudo acceder al micrófono:", err);
-      setError("Se requiere acceso al micrófono para grabar mensajes de voz");
+      showToast(
+        err.name === "NotAllowedError" || err.name === "SecurityError"
+          ? "Permite el acceso al micrófono en los permisos del navegador o de la app."
+          : err.message || "No se pudo iniciar la grabación.",
+      );
     }
   };
 
@@ -2819,6 +2871,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   };
 
   const cancelRecording = () => {
+    recordingSessionRef.current += 1;
     if (
       mediaRecorderRef.current &&
       mediaRecorderRef.current.state !== "inactive"
@@ -2826,54 +2879,103 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       mediaRecorderRef.current.stop();
     }
     clearInterval(recordingIntervalRef.current);
-    audioChunksRef.current = [];
+    audioBlobRef.current = null;
+    recordingTargetRef.current = null;
+    pendingAudioSendRef.current = false;
+    clearTimeout(audioSendTimeoutRef.current);
+    setIsAudioLoading(false);
+    if (audioObjectUrlRef.current) {
+      URL.revokeObjectURL(audioObjectUrlRef.current);
+      audioObjectUrlRef.current = null;
+    }
     setAudioURL(null);
     setIsRecording(false);
     setRecordingTime(0);
   };
 
-  const sendVoiceMessage = () => {
-    if (!audioURL || !activeId) return;
-    if (activeContact?.isBlockedByMe) {
+  const sendVoiceMessage = async () => {
+    const target = recordingTargetRef.current;
+    const blob = audioBlobRef.current;
+    if (!blob || !target || isAudioLoading) return;
+    const isTargetActive = target.type === "group"
+      ? activeGroupIdRef.current === target.id
+      : !activeGroupIdRef.current && activeIdRef.current === target.id;
+    if (!isTargetActive) {
+      showToast("Vuelve al chat donde grabaste el audio para enviarlo.");
+      return;
+    }
+    if (
+      target.type === "direct"
+      && contacts.find((contact) => contact.phone === target.id)?.isBlockedByMe
+    ) {
       showToast("Desbloquea a este usuario para enviarle mensajes.");
       return;
     }
+    if (!socket.connected) {
+      showToast("No hay conexión. El audio sigue disponible para volver a intentarlo.");
+      return;
+    }
 
-    ensureContactSaved(activeId);
     setIsAudioLoading(true);
-    setError(null);
-
-    fetch(audioURL)
-      .then((res) => res.blob())
-      .then((blob) => {
+    try {
+      const base64 = await new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.onloadend = () => {
-          const base64 = reader.result;
-          socket.emit("send_message", {
-            senderPhone: phone,
-            receiverPhone: activeId,
-            text: "",
-            type: "audio",
-            audio: base64,
-            clientMessageId: globalThis.crypto?.randomUUID?.()
-              || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          });
-          URL.revokeObjectURL(audioURL);
-          setAudioURL(null);
-          setRecordingTime(0);
-          setIsAudioLoading(false);
-        };
-        reader.onerror = () => {
-          setError("Error al procesar el archivo de audio");
-          setIsAudioLoading(false);
-        };
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error || new Error("No se pudo leer el audio."));
         reader.readAsDataURL(blob);
-      })
-      .catch(() => {
-        setError("Error al convertir el audio a formato base64");
-        setIsAudioLoading(false);
       });
+      const clientMessageId = globalThis.crypto?.randomUUID?.()
+        || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      pendingAudioSendRef.current = true;
+      if (target.type === "group") {
+        socket.emit("send_group_message", {
+          groupId: target.id,
+          senderPhone: phone,
+          text: "",
+          type: "audio",
+          audio: base64,
+        });
+      } else {
+        ensureContactSaved(target.id);
+        socket.emit("send_message", {
+          senderPhone: phone,
+          receiverPhone: target.id,
+          text: "",
+          type: "audio",
+          audio: base64,
+          clientMessageId,
+        });
+      }
+      audioSendTimeoutRef.current = setTimeout(() => {
+        if (!pendingAudioSendRef.current) return;
+        pendingAudioSendRef.current = false;
+        setIsAudioLoading(false);
+        showToast("No se recibió confirmación. El audio sigue disponible para volver a intentarlo.");
+      }, 45000);
+    } catch (err) {
+      console.error("No se pudo preparar el audio para enviarlo:", err);
+      pendingAudioSendRef.current = false;
+      clearTimeout(audioSendTimeoutRef.current);
+      showToast("No se pudo procesar el audio. Intenta de nuevo.");
+      setIsAudioLoading(false);
+    }
   };
+
+  useEffect(() => () => {
+    clearInterval(recordingIntervalRef.current);
+    clearTimeout(audioSendTimeoutRef.current);
+    recordingSessionRef.current += 1;
+    if (
+      mediaRecorderRef.current &&
+      mediaRecorderRef.current.state !== "inactive"
+    ) {
+      mediaRecorderRef.current.stop();
+    }
+    mediaRecorderRef.current?.stream?.getTracks().forEach((track) => track.stop());
+    if (audioObjectUrlRef.current) {
+      URL.revokeObjectURL(audioObjectUrlRef.current);
+    }
+  }, []);
 
   /* ── Envío de imágenes ──────────────────────────────────── */
   const compressImage = (file, maxWidth = 1024, quality = 0.7) => {
@@ -3499,13 +3601,6 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (error) {
-      const timer = setTimeout(() => setError(null), 5000);
-      return () => clearTimeout(timer);
-    }
-  }, [error]);
-
   const formatAudioTime = (seconds) => {
     if (!seconds || isNaN(seconds) || !isFinite(seconds)) return "0:00";
     const mins = Math.floor(seconds / 60);
@@ -3638,6 +3733,93 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
       setCurrentlyPlayingAudioUrl(audioUrl);
     }
   };
+
+  const renderRecordingBar = () => (
+    <div className="sw-recording-bar">
+      <button
+        className="sw-recording-cancel"
+        onClick={cancelRecording}
+        title="Cancelar"
+        disabled={isAudioLoading}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          width="18"
+          height="18"
+        >
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+
+      <div className="sw-recording-indicator">
+        <span className="sw-recording-dot" />
+        <span className="sw-recording-time">
+          {formatRecordingTime(recordingTime)}
+        </span>
+      </div>
+
+      {isRecording && (
+        <div className="sw-recording-bars">
+          {Array.from({ length: 20 }, (_, i) => (
+            <span key={i} className="sw-recording-bar-item" />
+          ))}
+        </div>
+      )}
+
+      {audioURL && (
+        <audio
+          src={audioURL}
+          controls
+          className="sw-recording-preview"
+          onError={(event) => {
+            console.error(
+              "No se pudo reproducir la grabación:",
+              event.currentTarget.error,
+            );
+            showToast("No se pudo reproducir la grabación.");
+          }}
+        />
+      )}
+
+      <button
+        className="sw-recording-send"
+        onClick={isRecording ? stopRecording : sendVoiceMessage}
+        title={isRecording ? "Detener" : isAudioLoading ? "Enviando..." : "Enviar"}
+        disabled={isAudioLoading}
+      >
+        {isRecording ? (
+          <svg
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            width="18"
+            height="18"
+          >
+            <rect x="6" y="6" width="12" height="12" rx="2" />
+          </svg>
+        ) : (
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            width="18"
+            height="18"
+          >
+            <line x1="22" y1="2" x2="11" y2="13" />
+            <polygon points="22 2 15 22 11 13 2 9 22 2" />
+          </svg>
+        )}
+      </button>
+    </div>
+  );
 
   return (
     <div className="sw-app">
@@ -4926,7 +5108,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                   setCurrentlyPlayingAudio(false);
                   setAudioCurrentTime(0);
                   setCurrentlyPlayingAudioUrl(null);
-                  setError("No se pudo reproducir este audio. Intenta de nuevo.");
+                  showToast("No se pudo reproducir este audio. Intenta de nuevo.");
                 }}
               />
 
@@ -5140,88 +5322,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                   </div>
                 </div>
               ) : isRecording || audioURL ? (
-                <div className="sw-recording-bar">
-                  <button
-                    className="sw-recording-cancel"
-                    onClick={cancelRecording}
-                    title="Cancelar"
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      width="18"
-                      height="18"
-                    >
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
-
-                  <div className="sw-recording-indicator">
-                    <span className="sw-recording-dot" />
-                    <span className="sw-recording-time">
-                      {formatRecordingTime(recordingTime)}
-                    </span>
-                  </div>
-
-                  {isRecording && (
-                    <div className="sw-recording-bars">
-                      {Array.from({ length: 20 }, (_, i) => (
-                        <span key={i} className="sw-recording-bar-item" />
-                      ))}
-                    </div>
-                  )}
-
-                  {audioURL && (
-                    <audio
-                      src={audioURL}
-                      controls
-                      className="sw-recording-preview"
-                      onError={(event) => {
-                        console.error(
-                          "No se pudo reproducir la grabación:",
-                          event.currentTarget.error,
-                        );
-                        setError("No se pudo reproducir la grabación.");
-                      }}
-                    />
-                  )}
-
-                  <button
-                    className="sw-recording-send"
-                    onClick={isRecording ? stopRecording : sendVoiceMessage}
-                    title={isRecording ? "Detener" : "Enviar"}
-                  >
-                    {isRecording ? (
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        width="18"
-                        height="18"
-                      >
-                        <rect x="6" y="6" width="12" height="12" rx="2" />
-                      </svg>
-                    ) : (
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        width="18"
-                        height="18"
-                      >
-                        <line x1="22" y1="2" x2="11" y2="13" />
-                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
+                renderRecordingBar()
               ) : (
                 <>
                   <input
@@ -5621,6 +5722,10 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               </div>
             )}
             <div className="sw-chat-input-bar">
+              {isRecording || audioURL ? (
+                renderRecordingBar()
+              ) : (
+                <>
               <input
                 id="group-doc-file-input"
                 type="file"
@@ -5725,17 +5830,40 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                     ✕ Cancelar
                   </button>
                 </div>
-              ) : (
+              ) : groupInput.trim() || pendingFiles.length > 0 ? (
                 <button
-                  className={`sw-send-btn ${groupInput.trim() || pendingFiles.length > 0 ? "active" : ""}`}
+                  className="sw-send-btn active"
                   onClick={sendGroupMessage}
-                  disabled={filesLoading || (!groupInput.trim() && pendingFiles.length === 0)}
+                  disabled={filesLoading}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
                     <line x1="22" y1="2" x2="11" y2="13" />
                     <polygon points="22 2 15 22 11 13 2 9 22 2" />
                   </svg>
                 </button>
+              ) : (
+                <button
+                  className="sw-mic-btn"
+                  onClick={startRecording}
+                  title="Grabar mensaje de voz"
+                  disabled={filesLoading}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" y1="19" x2="12" y2="23" />
+                    <line x1="8" y1="23" x2="16" y2="23" />
+                  </svg>
+                </button>
+              )}
+                </>
               )}
             </div>
 

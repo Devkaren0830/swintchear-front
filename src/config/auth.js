@@ -5,8 +5,11 @@ const authConfig = {
     try {
       const payload = { phoneNumber, countryCode };
       if (deliveryMethod) payload.deliveryMethod = deliveryMethod;
+      // El backend espera la confirmación de entrega de WhatsApp antes de
+      // responder, y eso puede tardar más que el timeout general (10 s).
       const response = await instance.post("/send-otp", payload, {
         skipAuth: true,
+        timeout: 45000,
       });
       return response.data;
     } catch (error) {
