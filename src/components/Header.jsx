@@ -106,6 +106,7 @@ const AVATAR_COLORS = [
 ];
 
 import { countries } from "../constants.js";
+import { THEMES, getStoredTheme } from "../themes.js";
 
 /* ── Configuración de Espacios de Trabajo ─────────────────────────────────── */
 const WORKSPACES = [
@@ -389,7 +390,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
 
   // Estado para sidebar móvil
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [theme, setTheme] = useState(() => localStorage.getItem("sw_theme") || "dark");
+  const [theme, setTheme] = useState(getStoredTheme);
   const [fontScale, setFontScale] = useState(() => {
     const savedScale = localStorage.getItem("sw_font_scale_v2");
     if (savedScale !== null) {
@@ -402,6 +403,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   });
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = THEMES.find((t) => t.id === theme)?.mode || "dark";
     localStorage.setItem("sw_theme", theme);
   }, [theme]);
 
@@ -476,6 +478,16 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const [replyToMsg, setReplyToMsg] = useState(null); // { id, text, sender, isGroup }
 
   const menuRef = useRef(null);
+  const themeMenuRef = useRef(null);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!themeMenuOpen) return undefined;
+    const close = (event) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(event.target)) setThemeMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [themeMenuOpen]);
   const modalCountryDropdownRef = useRef(null);
   const workspaceDropdownRef = useRef(null);
 
@@ -3858,24 +3870,43 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               </svg>
               <span>Nuevo</span>
             </button>
-            <button
-              className="sw-icon-btn sw-theme-toggle"
-              type="button"
-              title={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}
-              aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}
-              onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
-            >
-              {theme === "dark" ? (
+            <div className="sw-theme-menu-wrap" ref={themeMenuRef}>
+              <button
+                className="sw-icon-btn sw-theme-toggle"
+                type="button"
+                title={`Tema: ${THEMES.find((t) => t.id === theme)?.name}`}
+                aria-label="Elegir tema"
+                aria-expanded={themeMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setThemeMenuOpen((open) => !open)}
+              >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+                  <path d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.3-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4a3.6 3.6 0 0 0 3.6-3.6C21 6.6 17 3 12 3z" />
+                  <circle cx="7.5" cy="11" r="1" />
+                  <circle cx="10" cy="7" r="1" />
+                  <circle cx="15" cy="7" r="1" />
                 </svg>
-              ) : (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </svg>
+              </button>
+              {themeMenuOpen && (
+                <div className="sw-theme-popover" role="menu" aria-label="Temas">
+                  {THEMES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={theme === t.id}
+                      className={`sw-theme-popover-item ${theme === t.id ? "active" : ""}`}
+                      onClick={() => { setTheme(t.id); setThemeMenuOpen(false); }}
+                    >
+                      <span className="sw-theme-dot" style={{ background: t.preview.bg, borderColor: t.preview.accent }}>
+                        <i style={{ background: t.preview.accent }} />
+                      </span>
+                      <span>{t.name}</span>
+                    </button>
+                  ))}
+                </div>
               )}
-            </button>
+            </div>
             <div
               className="sw-menu-container"
               ref={menuRef}
@@ -4100,6 +4131,31 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
               </button>
             </div>
             <SecuritySettings phone={phone} />
+            <div className="sw-theme-picker">
+              <div className="sw-theme-picker-heading">
+                <strong>Tema</strong>
+                <small>Elige cómo se ve la aplicación</small>
+              </div>
+              <div className="sw-theme-options" role="radiogroup" aria-label="Tema">
+                {THEMES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={theme === t.id}
+                    className={`sw-theme-option ${theme === t.id ? "active" : ""}`}
+                    onClick={() => setTheme(t.id)}
+                    title={t.description}
+                  >
+                    <span className="sw-theme-swatch" style={{ background: t.preview.bg }}>
+                      <span style={{ background: t.preview.panel }} />
+                      <i style={{ background: t.preview.accent }} />
+                    </span>
+                    <span className="sw-theme-name">{t.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="sw-font-size-control">
               <div className="sw-font-size-heading">
                 <div>
@@ -4905,9 +4961,6 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                                       className={`sw-voice-bar ${isPlayed ? "played" : ""}`}
                                       style={{
                                         height: `${barHeight}%`,
-                                        backgroundColor: isPlayed
-                                          ? "#ffffff"
-                                          : "rgba(255, 255, 255, 0.35)",
                                       }}
                                     />
                                   );

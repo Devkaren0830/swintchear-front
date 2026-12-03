@@ -1,0 +1,599 @@
+/* Archivo generado por scripts/gen-nebula.mjs. No editar a mano. */
+
+/* App.css */
+[data-theme="nebula"] .app-title span {
+  background: linear-gradient(135deg, #22d3ee 0%, #06b6d4 100%);
+  -webkit-background-clip: text
+}
+[data-theme="nebula"] .glass-card:hover {
+  border-color: rgba(34, 211, 238, 0.15)
+}
+[data-theme="nebula"] .selected-country-btn:hover {
+  background: rgba(14, 11, 40, 0.85)
+}
+[data-theme="nebula"] .selected-country-btn.active {
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.15)
+}
+[data-theme="nebula"] .country-dial-code {
+  background: rgba(34, 211, 238, 0.1)
+}
+[data-theme="nebula"] .dropdown-panel {
+  background: #0f0c2b
+}
+[data-theme="nebula"] .dropdown-search-wrapper {
+  background: rgba(14, 11, 40, 0.5)
+}
+[data-theme="nebula"] .dropdown-option.selected {
+  background: rgba(34, 211, 238, 0.08)
+}
+[data-theme="nebula"] .phone-input:focus {
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.15);
+  background: rgba(14, 11, 40, 0.85)
+}
+[data-theme="nebula"] .confirm-btn {
+  box-shadow: 0 4px 12px rgba(34, 211, 238, 0.2)
+}
+[data-theme="nebula"] .confirm-btn:hover:not(:disabled) {
+  box-shadow: 0 6px 20px rgba(34, 211, 238, 0.4)
+}
+[data-theme="nebula"] .otp-box:focus {
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.15);
+  background: rgba(14, 11, 40, 0.85)
+}
+[data-theme="nebula"] .checkmark-circle {
+  background: rgba(34, 211, 238, 0.1)
+}
+[data-theme="nebula"] .success-badge {
+  background: rgba(34, 211, 238, 0.1)
+}
+[data-theme="nebula"] .apk-download-link {
+  background: rgba(103, 232, 249, 0.08)
+}
+[data-theme="nebula"] .apk-download-link:hover {
+  background: rgba(103, 232, 249, 0.16)
+}
+[data-theme="nebula"] .email-input:focus {
+  background: rgba(14, 11, 40, 0.85)
+}
+[data-theme="nebula"] .add-account-sessions-eyebrow {
+  color: #67e8f9
+}
+[data-theme="nebula"] .add-account-session.current {
+  border-color: rgba(34, 211, 238, 0.4);
+  background: rgba(34, 211, 238, 0.06)
+}
+[data-theme="nebula"] .add-account-session-avatar {
+  background: linear-gradient(135deg, #22d3ee, #06b6d4)
+}
+[data-theme="nebula"] .add-account-session-info em {
+  color: #67e8f9
+}
+[data-theme="nebula"] .add-account-session-switch {
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  background: rgba(34, 211, 238, 0.12);
+  color: #a5f3fc
+}
+[data-theme="nebula"] .add-account-session-switch:hover {
+  background: rgba(34, 211, 238, 0.22)
+}
+[data-theme="nebula"] .add-account-new-btn {
+  border: 1px dashed rgba(34, 211, 238, 0.5);
+  background: rgba(34, 211, 238, 0.06);
+  color: #a5f3fc
+}
+[data-theme="nebula"] .add-account-new-btn:hover {
+  background: rgba(34, 211, 238, 0.12);
+  border-color: rgba(34, 211, 238, 0.7)
+}
+
+/* components/Header.css */
+[data-theme="nebula"] .sw-sidebar {
+  background: rgba(14, 11, 40, 0.95)
+}
+[data-theme="nebula"] .sw-brand-icon {
+  background: linear-gradient(135deg, #22d3ee, #06b6d4);
+  box-shadow: 0 0 16px rgba(34, 211, 238, 0.35)
+}
+[data-theme="nebula"] .sw-brand-tag {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-notifications-modal-overlay {
+  background: rgba(14, 11, 40, 0.72)
+}
+[data-theme="nebula"] .sw-notifications-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(14, 11, 40, 0.95),
+    rgba(14, 11, 40, 0.88)
+  )
+}
+[data-theme="nebula"] .sw-notifications-time-row input[type="time"] {
+  background: rgba(14, 11, 40, 0.85)
+}
+[data-theme="nebula"] .sw-user-card {
+  background: rgba(34, 211, 238, 0.05)
+}
+[data-theme="nebula"] .sw-user-avatar {
+  background: linear-gradient(135deg, #22d3ee, #06b6d4)
+}
+[data-theme="nebula"] .sw-user-status.connected {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-contact-item.active {
+  background: rgba(34, 211, 238, 0.08);
+  border-right: 2px solid #22d3ee
+}
+[data-theme="nebula"] .sw-contact-item.unread {
+  background: rgba(34, 211, 238, 0.08);
+  box-shadow: inset 3px 0 0 rgba(34, 211, 238, 0.6)
+}
+[data-theme="nebula"] .sw-workspace-dropdown {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-workspace-option:hover[data-workspace="personal"],
+[data-theme="nebula"] .sw-workspace-option.active[data-workspace="personal"] {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-modal-workspace-option.active[data-workspace="personal"] {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-add-contact-btn {
+  border: 1px solid rgba(34, 211, 238, 0.25);
+  background: rgba(34, 211, 238, 0.12)
+}
+[data-theme="nebula"] .sw-add-contact-btn:hover {
+  background: rgba(34, 211, 238, 0.2)
+}
+[data-theme="nebula"] .sw-contact-modal {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-contact-modal-field input:focus {
+  border-color: rgba(34, 211, 238, 0.45);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.12)
+}
+[data-theme="nebula"] .sw-contact-modal-primary {
+  background: linear-gradient(135deg, #22d3ee, #06b6d4)
+}
+[data-theme="nebula"] .sw-contact-safety {
+  background: linear-gradient(145deg, rgba(26, 22, 64, 0.72), rgba(14, 11, 40, 0.72))
+}
+[data-theme="nebula"] .sw-contact-safety-icon {
+  border: 1px solid rgba(103, 232, 249, 0.2);
+  background: rgba(34, 211, 238, 0.1);
+  color: #a5f3fc
+}
+[data-theme="nebula"] .sw-contact-safety-btn.unblock {
+  border-color: rgba(103, 232, 249, 0.23);
+  background: rgba(34, 211, 238, 0.1);
+  color: #a5f3fc
+}
+[data-theme="nebula"] .sw-contact-safety-form textarea:focus {
+  border-color: rgba(103, 232, 249, 0.55);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.1)
+}
+[data-theme="nebula"] .sw-contact-safety-dialog {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-contact-safety-form textarea:focus {
+  border-color: rgba(103, 232, 249, 0.55);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.1)
+}
+[data-theme="nebula"] .sw-contact-actions-menu {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-contact-actions-menu > button.unblock {
+  color: #a5f3fc
+}
+[data-theme="nebula"] .sw-pending-files {
+  background: rgba(14, 11, 40, 0.72)
+}
+[data-theme="nebula"] .sw-pending-file {
+  border: 1px solid rgba(103, 232, 249, 0.17);
+  background: rgba(34, 211, 238, 0.08)
+}
+[data-theme="nebula"] .sw-pending-file i {
+  color: #a5f3fc
+}
+[data-theme="nebula"] .sw-emoji-picker {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-delete-confirm-modal {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-status-dot.online {
+  background: #22d3ee
+}
+[data-theme="nebula"] .sw-contact-status-indicator {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-contact-status-indicator.online {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-unread-badge {
+  background: #22d3ee
+}
+[data-theme="nebula"] .sw-main {
+  background-image:
+    radial-gradient(
+      ellipse 60% 40% at 70% 30%,
+      rgba(34, 211, 238, 0.04) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 40% 40% at 30% 70%,
+      rgba(6, 182, 212, 0.04) 0%,
+      transparent 70%
+    )
+}
+[data-theme="nebula"] .sw-connecting-spinner {
+  border: 3px solid rgba(34, 211, 238, 0.15);
+  border-top-color: #22d3ee
+}
+[data-theme="nebula"] [data-theme="light"] .sw-main {
+  background-image: radial-gradient(ellipse 60% 40% at 70% 30%, rgba(124, 58, 237, 0.06) 0%, transparent 70%)
+}
+[data-theme="nebula"] .sw-welcome-icon {
+  color: #1a1640
+}
+[data-theme="nebula"] .sw-welcome p {
+  color: #1a1640
+}
+[data-theme="nebula"] .sw-chat-avatar-lg {
+  box-shadow: 0 0 30px rgba(34, 211, 238, 0.2)
+}
+[data-theme="nebula"] .sw-contact-status-pill.online {
+  background: rgba(34, 211, 238, 0.1);
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-dropdown-menu {
+  background: rgba(14, 11, 40, 0.95)
+}
+[data-theme="nebula"] .sw-modal {
+  background: rgba(14, 11, 40, 0.95)
+}
+[data-theme="nebula"] .sw-modal-input-wrapper:focus-within {
+  border-color: rgba(34, 211, 238, 0.4)
+}
+[data-theme="nebula"] .sw-btn-primary {
+  background: linear-gradient(135deg, #22d3ee, #7c3aed)
+}
+[data-theme="nebula"] .sw-btn-primary:hover:not(:disabled) {
+  box-shadow: 0 4px 12px rgba(34, 211, 238, 0.3)
+}
+[data-theme="nebula"] .sw-chat-header {
+  background: rgba(14, 11, 40, 0.6)
+}
+[data-theme="nebula"] .sw-chat-header-status.online {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-bubble.me {
+  background: linear-gradient(135deg, #22d3ee, #7c3aed);
+  box-shadow: 0 2px 12px rgba(34, 211, 238, 0.25)
+}
+[data-theme="nebula"] .sw-bubble.them {
+  background: rgba(26, 22, 64, 0.95)
+}
+[data-theme="nebula"] .sw-chat-input-bar {
+  background: rgba(14, 11, 40, 0.6)
+}
+[data-theme="nebula"] .sw-chat-input:focus {
+  border-color: rgba(34, 211, 238, 0.4)
+}
+[data-theme="nebula"] .sw-send-btn {
+  background: #1a1640
+}
+[data-theme="nebula"] .sw-send-btn.active {
+  background: linear-gradient(135deg, #22d3ee, #7c3aed);
+  box-shadow: 0 4px 12px rgba(34, 211, 238, 0.35)
+}
+[data-theme="nebula"] .sw-send-btn.active:hover {
+  box-shadow: 0 6px 18px rgba(34, 211, 238, 0.5)
+}
+[data-theme="nebula"] .sw-mic-btn:hover {
+  background: rgba(34, 211, 238, 0.1);
+  border-color: rgba(34, 211, 238, 0.3);
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-recording-send {
+  background: linear-gradient(135deg, #22d3ee, #7c3aed);
+  box-shadow: 0 4px 12px rgba(34, 211, 238, 0.35)
+}
+[data-theme="nebula"] .sw-recording-send:hover {
+  box-shadow: 0 6px 18px rgba(34, 211, 238, 0.5)
+}
+[data-theme="nebula"] .sw-image-preview-remove {
+  border: 2px solid rgba(14, 11, 40, 0.95)
+}
+[data-theme="nebula"] .sw-image-preview-add:hover {
+  border-color: rgba(34, 211, 238, 0.4);
+  color: #22d3ee;
+  background: rgba(34, 211, 238, 0.05)
+}
+@media (max-width: 900px) {
+  [data-theme="nebula"] .sw-chat-input-bar > .sw-icon-btn {
+    background: rgba(26, 22, 64, 0.72)
+  }
+  [data-theme="nebula"] .sw-chat-input-bar > .sw-icon-btn:hover,
+[data-theme="nebula"] .sw-chat-input-bar > .sw-icon-btn.active {
+    border-color: rgba(103, 232, 249, 0.35);
+    background: rgba(34, 211, 238, 0.13);
+    color: #a5f3fc
+  }
+  [data-theme="nebula"] .sw-chat-input-bar > .sw-chat-input {
+    background: rgba(26, 22, 64, 0.78)
+  }
+  [data-theme="nebula"] .sw-chat-input-bar > .sw-chat-input:focus {
+    border-color: rgba(103, 232, 249, 0.55);
+    background: rgba(26, 22, 64, 0.96);
+    box-shadow: 0 0 0 3px rgba(103, 232, 249, 0.1)
+  }
+  [data-theme="nebula"] .sw-chat-input-bar > .sw-mic-btn {
+    border-color: rgba(103, 232, 249, 0.25);
+    background: rgba(34, 211, 238, 0.1);
+    color: #a5f3fc
+  }
+}
+[data-theme="nebula"] .sw-transcription-box {
+  border-left: 3px solid #22d3ee
+}
+[data-theme="nebula"] .sw-transcription-header {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-context-menu {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-context-menu-option:hover[data-workspace="personal"],
+[data-theme="nebula"] .sw-context-menu-option.active[data-workspace="personal"] {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-context-submenu {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-quick-replies-modal {
+  background: #0f0c2b
+}
+[data-theme="nebula"] .sw-quick-reply-add-btn:hover {
+  color: #22d3ee;
+  border-color: rgba(34, 211, 238, 0.4);
+  background: rgba(34, 211, 238, 0.05)
+}
+[data-theme="nebula"] .sw-quick-reply-text-input:focus {
+  border-color: rgba(34, 211, 238, 0.4)
+}
+[data-theme="nebula"] .sw-qr-scope-btn.active {
+  color: #a5f3fc;
+  background: rgba(34, 211, 238, 0.12);
+  border-color: rgba(34, 211, 238, 0.45)
+}
+[data-theme="nebula"] .sw-qr-save {
+  background: linear-gradient(135deg, #22d3ee, #06b6d4)
+}
+[data-theme="nebula"] .sw-contact-item.unread .sw-group-icon {
+  border: 2px solid rgba(34, 211, 238, 0.5)
+}
+[data-theme="nebula"] .sw-contact-item.unread .sw-contact-name {
+  color: #22d3ee;
+  text-shadow: 0 0 8px rgba(34, 211, 238, 0.4)
+}
+[data-theme="nebula"] .sw-message-date-separator span {
+  background: rgba(14, 11, 40, 0.78)
+}
+[data-theme="nebula"] .sw-group-bubble.me {
+  background: linear-gradient(135deg, #22d3ee, #7c3aed);
+  box-shadow: 0 2px 12px rgba(34, 211, 238, 0.25)
+}
+[data-theme="nebula"] .sw-group-bubble.them {
+  background: rgba(26, 22, 64, 0.95)
+}
+[data-theme="nebula"] .sw-font-size-buttons button {
+  border: 1px solid rgba(103, 232, 249, 0.4);
+  background: rgba(103, 232, 249, 0.1);
+  color: #a5f3fc
+}
+[data-theme="nebula"] .sw-font-size-value {
+  background: rgba(103, 232, 249, 0.14);
+  color: #a5f3fc
+}
+[data-theme="nebula"] .sw-font-size-buttons button:hover {
+  background: rgba(103, 232, 249, 0.22)
+}
+[data-theme="nebula"] .sw-whatsapp-delivery-status.sent {
+  color: #67e8f9
+}
+[data-theme="nebula"] .sw-group-readers-popup {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-group-info-panel {
+  background: rgba(14, 11, 40, 0.98)
+}
+[data-theme="nebula"] .sw-group-info-avatar {
+  background: linear-gradient(135deg, #22d3ee, #06b6d4)
+}
+[data-theme="nebula"] .sw-group-info-badge.admin {
+  background: rgba(34, 211, 238, 0.2);
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-group-icon {
+  background: linear-gradient(135deg, #22d3ee, #06b6d4)
+}
+
+/* components/AccountSessions.css */
+[data-theme="nebula"] .sw-account-sessions {
+  background: linear-gradient(180deg, rgba(14, 11, 40, 0.98), rgba(8, 16, 28, 0.98))
+}
+[data-theme="nebula"] .sw-account-sessions-eyebrow {
+  color: #67e8f9
+}
+[data-theme="nebula"] .sw-account-session.current {
+  border-color: rgba(34, 211, 238, 0.5);
+  background: rgba(34, 211, 238, 0.08)
+}
+[data-theme="nebula"] .sw-account-session-avatar {
+  background: linear-gradient(135deg, #22d3ee, #06b6d4)
+}
+[data-theme="nebula"] .sw-account-session-info em { color: #67e8f9
+}
+[data-theme="nebula"] .sw-account-session-switch {
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  background: rgba(34, 211, 238, 0.12);
+  color: #a5f3fc
+}
+[data-theme="nebula"] .sw-account-session-add {
+  border: 1px dashed rgba(34, 211, 238, 0.5);
+  background: rgba(34, 211, 238, 0.08);
+  color: #a5f3fc
+}
+
+/* components/BlockedAccountSupport.css */
+[data-theme="nebula"] .blocked-account-support-link {
+  border: 1px solid rgba(103, 232, 249, 0.28);
+  background: rgba(34, 211, 238, 0.1);
+  color: #a5f3fc
+}
+[data-theme="nebula"] .blocked-support-icon {
+  border: 1px solid rgba(103, 232, 249, 0.25);
+  background: rgba(34, 211, 238, 0.1);
+  color: #a5f3fc
+}
+[data-theme="nebula"] .blocked-support-message.from-user {
+  background: rgba(34, 211, 238, 0.13)
+}
+[data-theme="nebula"] .blocked-support-form textarea:focus {
+  border-color: #67e8f9;
+  box-shadow: 0 0 0 3px rgba(103, 232, 249, 0.14)
+}
+[data-theme="nebula"] .blocked-support-submit {
+  background: linear-gradient(135deg, #22d3ee, #7c3aed)
+}
+
+/* components/LocalSecurity.css */
+[data-theme="nebula"] .sw-local-lock {
+  background:
+    radial-gradient(ellipse at top, rgba(34, 211, 238, 0.18), transparent 55%),
+    var(--bg-primary, #0a0f1e)
+}
+[data-theme="nebula"] .sw-local-lock-card {
+  background: var(--surface-1, rgba(14, 11, 40, 0.96))
+}
+[data-theme="nebula"] .sw-local-lock-icon {
+  background: rgba(34, 211, 238, 0.14);
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-local-lock-eyebrow {
+  color: #22d3ee
+}
+[data-theme="nebula"] .sw-local-lock-card input:focus,
+[data-theme="nebula"] .sw-local-security-form input:focus {
+  border-color: #22d3ee;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.14)
+}
+[data-theme="nebula"] .sw-local-lock-card form > button,
+[data-theme="nebula"] .sw-local-lock-card > button {
+  background: linear-gradient(135deg, #22d3ee, #06b6d4)
+}
+[data-theme="nebula"] .sw-local-security-toggle input:checked + span {
+  background: #22d3ee
+}
+[data-theme="nebula"] .sw-local-security-toggle input:focus-visible + span {
+  outline: 2px solid #22d3ee
+}
+[data-theme="nebula"] .sw-local-security-form-actions button[type="submit"] {
+  background: #7c3aed
+}
+[data-theme="nebula"] .sw-local-security-notice {
+  color: #67e8f9
+}
+
+/* components/NotificationPermissionScreen.css */
+[data-theme="nebula"] .push-onboarding {
+  background:
+    radial-gradient(circle at 50% 35%, rgba(103, 232, 249, 0.17), transparent 38%),
+    var(--app-backdrop)
+}
+[data-theme="nebula"] .push-onboarding-orbit {
+  border: 1px solid rgba(103, 232, 249, 0.17)
+}
+[data-theme="nebula"] .push-onboarding-orbit-inner {
+  background: rgba(103, 232, 249, 0.05)
+}
+
+/* components/SessionError.css */
+[data-theme="nebula"] .session-error-screen {
+  background:
+    radial-gradient(circle at 50% 35%, rgba(103, 232, 249, 0.14), transparent 38%),
+    var(--app-backdrop)
+}
+
+/* components/WhatsAppManager.css */
+[data-theme="nebula"] .sw-modal-close:hover {
+  border-color: rgba(45, 212, 191, 0.55);
+  background: rgba(45, 212, 191, 0.14);
+  color: #2dd4bf
+}
+[data-theme="nebula"] .sw-modal-close:focus-visible {
+  outline: 3px solid rgba(45, 212, 191, 0.3)
+}
+[data-theme="nebula"] .whatsapp-loading .sw-spinner {
+  border-top-color: #2dd4bf
+}
+[data-theme="nebula"] .whatsapp-connecting-icon {
+  border: 1px solid rgba(45, 212, 191, 0.35);
+  background: linear-gradient(145deg, rgba(45, 212, 191, 0.2), rgba(34, 211, 238, 0.06));
+  color: #2dd4bf;
+  box-shadow: 0 12px 30px rgba(45, 212, 191, 0.12)
+}
+[data-theme="nebula"] .whatsapp-connecting-label {
+  color: #2dd4bf
+}
+[data-theme="nebula"] .whatsapp-connecting-progress span {
+  background: #2dd4bf
+}
+[data-theme="nebula"] .whatsapp-status-icon.success {
+  background: rgba(45, 212, 191, 0.1);
+  color: #2dd4bf
+}
+[data-theme="nebula"] .sw-btn-secondary {
+  background: rgba(45, 212, 191, 0.12);
+  color: #2dd4bf;
+  border: 1px solid rgba(45, 212, 191, 0.35)
+}
+[data-theme="nebula"] .whatsapp-pairing-code {
+  background: var(--bg-secondary, #0f0c2b);
+  color: #2dd4bf
+}
+[data-theme="nebula"] .whatsapp-copy-code {
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  background: rgba(45, 212, 191, 0.12);
+  color: #2dd4bf
+}
+[data-theme="nebula"] .whatsapp-copy-code:hover {
+  background: rgba(45, 212, 191, 0.2)
+}
+[data-theme="nebula"] .whatsapp-method-card {
+  background: var(--bg-secondary, #0f0c2b)
+}
+[data-theme="nebula"] .whatsapp-method-card:hover:not(:disabled) {
+  border-color: #2dd4bf;
+  background: rgba(45, 212, 191, 0.08)
+}
+[data-theme="nebula"] .whatsapp-method-icon {
+  background: rgba(45, 212, 191, 0.14);
+  color: #2dd4bf
+}
+[data-theme="nebula"] .whatsapp-countdown {
+  background: rgba(45, 212, 191, 0.12);
+  border: 1px solid rgba(45, 212, 191, 0.35);
+  color: #2dd4bf
+}
+[data-theme="nebula"] .wa-qr-frame {
+  background: radial-gradient(circle at 50% 0%, rgba(103, 232, 249,.18), transparent 70%);
+  box-shadow: 0 0 60px -12px rgba(103, 232, 249,.45)
+}
+[data-theme="nebula"] .wa-corner { border: 3px solid #67e8f9
+}
+[data-theme="nebula"] .wa-countdown-bar {
+  background: linear-gradient(90deg, #67e8f9, #7c3aed)
+}
+[data-theme="nebula"] .wa-steps li span {
+  background: var(--accent-gradient, linear-gradient(135deg,#67e8f9,#7c3aed))
+}

@@ -1,0 +1,277 @@
+/* Tema claro: corrige las partes del chat que tenían colores oscuros fijos
+   (cabecera, barra de escritura, burbujas recibidas y separador de fecha). */
+
+[data-theme="light"] .sw-chat-header,
+[data-theme="light"] .sw-chat-input-bar {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: var(--border-color);
+  backdrop-filter: blur(12px);
+}
+
+[data-theme="light"] .sw-chat-header {
+  box-shadow: 0 1px 0 var(--border-color), 0 6px 18px rgba(31, 50, 81, 0.05);
+}
+
+[data-theme="light"] .sw-chat-input-bar {
+  box-shadow: 0 -6px 18px rgba(31, 50, 81, 0.05);
+}
+
+[data-theme="light"] .sw-chat-header-name {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .sw-chat-input {
+  background: #f1f5f9;
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .sw-chat-input:focus {
+  background: #fff;
+  border-color: var(--accent-color);
+  box-shadow: var(--focus-ring);
+}
+
+[data-theme="light"] .sw-chat-input::placeholder {
+  color: var(--text-subtle);
+}
+
+/* Burbujas recibidas: blancas con texto oscuro */
+[data-theme="light"] .sw-bubble.them,
+[data-theme="light"] .sw-group-bubble:not(.me),
+[data-theme="light"] .sw-typing-bubble {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 2px 8px rgba(31, 50, 81, 0.08);
+}
+
+[data-theme="light"] .sw-bubble.them .sw-bubble-text,
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-group-bubble-text,
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-bubble-text {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .sw-bubble.them .sw-bubble-time,
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-bubble-time {
+  color: var(--text-subtle);
+}
+
+/* Burbujas enviadas: texto blanco sobre el verde */
+[data-theme="light"] .sw-bubble.me .sw-bubble-text,
+[data-theme="light"] .sw-group-bubble.me .sw-group-bubble-text {
+  color: #ffffff;
+}
+
+/* Separador de fecha */
+[data-theme="light"] .sw-message-date-separator span {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  box-shadow: 0 1px 4px rgba(31, 50, 81, 0.06);
+}
+
+/* Contraste en tema claro: textos verdes demasiado claros sobre fondos claros */
+[data-theme="light"] .sw-add-contact-btn {
+  color: #047857;
+  background: rgba(4, 120, 87, 0.1);
+  border-color: rgba(4, 120, 87, 0.3);
+}
+
+[data-theme="light"] .sw-contact-item.unread .sw-contact-name {
+  color: #047857;
+  text-shadow: none;
+}
+
+/* Ajustes de notificaciones en tema claro */
+[data-theme="light"] .sw-notifications-modal-overlay {
+  background: rgba(23, 32, 51, 0.4);
+}
+
+[data-theme="light"] .sw-notifications-modal {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 30px 70px rgba(31, 50, 81, 0.25);
+}
+
+[data-theme="light"] .sw-notifications-panel {
+  background: #ffffff;
+}
+
+[data-theme="light"] .sw-notifications-panel-header,
+[data-theme="light"] .sw-notifications-panel-title,
+[data-theme="light"] .sw-notifications-close {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .sw-notifications-panel-subtitle {
+  color: var(--text-secondary);
+}
+
+[data-theme="light"] .sw-notifications-close {
+  background: #f1f5f9;
+  border-color: var(--border-color);
+}
+
+[data-theme="light"] .sw-notifications-close:hover {
+  background: #e2e8f0;
+}
+
+[data-theme="light"] .sw-switch-row {
+  background: #f1f5f9;
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .sw-notification-day {
+  background: #f1f5f9;
+  border-color: var(--border-color);
+  color: var(--text-secondary);
+}
+
+[data-theme="light"] .sw-notification-day.active {
+  background: rgba(4, 120, 87, 0.12);
+  border-color: rgba(4, 120, 87, 0.5);
+  color: #047857;
+}
+
+[data-theme="light"] .sw-notifications-time-row label {
+  color: var(--text-secondary);
+}
+
+[data-theme="light"] .sw-notifications-time-row input[type="time"] {
+  background: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .sw-notifications-error {
+  color: #b91c1c;
+}
+
+/* Menú "Seguridad y privacidad" del chat en tema claro */
+[data-theme="light"] .sw-contact-actions-menu {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 16px 40px rgba(31, 50, 81, 0.18);
+}
+
+[data-theme="light"] .sw-contact-actions-menu-title {
+  color: var(--text-muted);
+}
+
+[data-theme="light"] .sw-contact-actions-menu > button {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .sw-contact-actions-menu > button:hover,
+[data-theme="light"] .sw-contact-actions-menu > button:focus-visible {
+  background: #f1f5f9;
+}
+
+[data-theme="light"] .sw-contact-actions-menu > button.block,
+[data-theme="light"] .sw-contact-actions-menu > button.report {
+  color: #b91c1c;
+}
+
+[data-theme="light"] .sw-contact-actions-menu > button.unblock {
+  color: #047857;
+}
+
+[data-theme="light"] .sw-contact-actions-menu-status {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+[data-theme="light"] .sw-contact-actions-menu-reported {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+/* Respuestas rápidas: texto más oscuro y con más peso */
+[data-theme="light"] .sw-quick-reply-chip {
+  color: #172033;
+  background: #f8fafc;
+  border-color: var(--border-color);
+}
+
+[data-theme="light"] .sw-quick-reply-chip:hover {
+  background: #eef3f8;
+  color: #0f172a;
+}
+
+[data-theme="light"] .sw-quick-reply-text {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+[data-theme="light"] .sw-quick-reply-add-btn {
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+/* Hora y marcas bajo cada mensaje: legibles sobre fondo claro */
+[data-theme="light"] .sw-group-msg-time {
+  color: var(--text-muted);
+}
+
+[data-theme="light"] .sw-single-check {
+  color: var(--text-muted);
+}
+
+/* Notas de voz recibidas (burbuja blanca): controles oscuros en vez de blancos */
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-voice-play-btn,
+[data-theme="light"] .sw-bubble.them .sw-voice-play-btn {
+  background: rgba(4, 120, 87, 0.12);
+  color: #047857;
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-voice-play-btn:hover,
+[data-theme="light"] .sw-bubble.them .sw-voice-play-btn:hover {
+  background: rgba(4, 120, 87, 0.22);
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-voice-bar,
+[data-theme="light"] .sw-bubble.them .sw-voice-bar {
+  background: rgba(100, 116, 139, 0.4);
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-voice-bar.played,
+[data-theme="light"] .sw-bubble.them .sw-voice-bar.played {
+  background: #047857;
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-voice-duration,
+[data-theme="light"] .sw-bubble.them .sw-voice-duration {
+  color: var(--text-secondary);
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-voice-mic-icon,
+[data-theme="light"] .sw-bubble.them .sw-voice-mic-icon {
+  color: var(--text-subtle);
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-transcribe-btn,
+[data-theme="light"] .sw-bubble.them .sw-transcribe-btn {
+  background: #f1f5f9;
+  border-color: var(--border-color);
+  color: #334155;
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-transcribe-btn:hover,
+[data-theme="light"] .sw-bubble.them .sw-transcribe-btn:hover {
+  background: #e2e8f0;
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-transcription-box,
+[data-theme="light"] .sw-bubble.them .sw-transcription-box {
+  background: #f1f5f9;
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-transcription-text,
+[data-theme="light"] .sw-bubble.them .sw-transcription-text {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .sw-group-bubble:not(.me) .sw-transcription-header,
+[data-theme="light"] .sw-bubble.them .sw-transcription-header {
+  color: #047857;
+}

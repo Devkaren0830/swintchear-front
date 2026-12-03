@@ -9,6 +9,8 @@
     "build:dev": "vite build --mode development",
     "build:prod": "vite build --mode production",
     "lint": "eslint .",
+    "gen:nebula": "node scripts/gen-nebula.mjs",
+    "gen:light": "node scripts/gen-light.mjs",
     "preview": "vite preview",
     "android": "cap open android",
     "sync:android": "cap sync",

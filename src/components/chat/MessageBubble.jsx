@@ -1,3 +1,4 @@
+import WhatsAppStatusIcon from "./WhatsAppStatusIcon.jsx";
 import { formatMessageTime } from "../../utils/messageTimeline.js";
 
 function MessageBubble({
@@ -23,14 +24,6 @@ function MessageBubble({
   const senderName = isMe ? "Tú" : (activeContact?.name || "Contacto");
   const senderInitial = senderName.substring(0, 2).toUpperCase();
   const [c1, c2] = avatarColors;
-  const whatsappDeliveryLabels = {
-    pending: "WhatsApp pendiente",
-    sending: "Enviando a WhatsApp",
-    sent: "Enviado a WhatsApp",
-    failed: "Error en WhatsApp",
-  };
-  const whatsappDeliveryLabel =
-    whatsappDeliveryLabels[msg.whatsappDeliveryStatus];
 
   return (
     <div
@@ -96,9 +89,6 @@ function MessageBubble({
                         className={`sw-voice-bar ${isPlayed ? "played" : ""}`}
                         style={{
                           height: `${barHeight}%`,
-                          backgroundColor: isPlayed
-                            ? "#ffffff"
-                            : "rgba(255, 255, 255, 0.35)",
                         }}
                       />
                     );
@@ -239,13 +229,11 @@ function MessageBubble({
               {msg.isRead ? "✓✓" : "✓"}
             </span>
           )}
-          {isMe && whatsappDeliveryLabel && (
-            <span
-              className={`sw-whatsapp-delivery-status ${msg.whatsappDeliveryStatus}`}
-              title={msg.whatsappDeliveryError || whatsappDeliveryLabel}
-            >
-              {whatsappDeliveryLabel}
-            </span>
+          {isMe && (
+            <WhatsAppStatusIcon
+              status={msg.whatsappDeliveryStatus}
+              error={msg.whatsappDeliveryError}
+            />
           )}
           {isMe && (
             <span

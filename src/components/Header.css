@@ -5540,3 +5540,280 @@
   from { opacity: 1; }
   to { opacity: 0; }
 }
+
+/* ── Selector de tema (válido en todos los temas) ── */
+.sw-theme-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-color);
+}
+
+.sw-theme-picker-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sw-theme-picker-heading small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sw-theme-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 8px;
+}
+
+.sw-theme-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  background: transparent;
+  border: 1.5px solid var(--border-color);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 12px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sw-theme-option:hover {
+  border-color: var(--border-color-hover);
+}
+
+.sw-theme-option.active {
+  border-color: var(--accent-color);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-color) 10%, transparent);
+}
+
+.sw-theme-swatch {
+  position: relative;
+  width: 100%;
+  height: 40px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.sw-theme-swatch > span {
+  position: absolute;
+  inset: 8px 8px 8px 22px;
+  border-radius: 5px;
+}
+
+.sw-theme-swatch > i {
+  position: absolute;
+  left: 7px;
+  top: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+/* ── Menú rápido de temas (cabecera) ── */
+.sw-theme-menu-wrap {
+  position: relative;
+}
+
+.sw-theme-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1300;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sw-theme-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.sw-theme-popover-item:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.sw-theme-popover-item.active {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+}
+
+.sw-theme-dot {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid;
+  flex-shrink: 0;
+}
+
+.sw-theme-dot i {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+}
+
+/* Mensajes nuevos: solo fondo tintado, sin barra lateral.
+   La barra lateral queda reservada al chat que está abierto. */
+.sw-contact-item.unread {
+  box-shadow: none;
+  animation: none;
+}
+
+.sw-contact-item.active {
+  box-shadow: inset 3px 0 0 var(--accent-color);
+}
+
+/* Los menús desplegables de la cabecera y la barra lateral deben quedar por encima
+   de los mensajes (las burbujas animadas creaban capas que los tapaban). */
+:where(.sw-chat-header, .sw-sidebar) {
+  z-index: 30;
+}
+
+/* ── Estado de envío a WhatsApp: icono con insignia y tooltip ── */
+.sw-wa-status {
+  --wa-color: #94a3b8;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+  color: var(--wa-color);
+  cursor: help;
+  border-radius: 4px;
+}
+
+.sw-wa-status svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.sw-wa-status.pending,
+.sw-wa-status.sending {
+  --wa-color: #f59e0b;
+}
+
+.sw-wa-status.sent {
+  --wa-color: #22c55e;
+}
+
+.sw-wa-status.failed {
+  --wa-color: #ef4444;
+}
+
+.sw-wa-status .sw-wa-badge-bg {
+  fill: var(--wa-color);
+  stroke: var(--surface-1, #162238);
+  stroke-width: 1.5;
+}
+
+.sw-wa-status .sw-wa-badge-glyph {
+  color: #fff;
+}
+
+.sw-wa-status.sending svg {
+  animation: swWaPulse 1.1s ease-in-out infinite;
+}
+
+.sw-wa-status.failed {
+  animation: swWaShake 0.4s ease 1;
+}
+
+@keyframes swWaPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@keyframes swWaShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-2px); }
+  75% { transform: translateX(2px); }
+}
+
+.sw-wa-status:focus-visible {
+  outline: 2px solid var(--wa-color);
+  outline-offset: 2px;
+}
+
+.sw-wa-tip {
+  position: absolute;
+  right: -6px;
+  bottom: calc(100% + 8px);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: 220px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-1, #162238);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+  pointer-events: none;
+}
+
+.sw-wa-tip strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--wa-color);
+}
+
+.sw-wa-tip span {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.sw-wa-tip::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 100%;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border-right: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  transform: translateY(-4px) rotate(45deg);
+}
+
+.sw-wa-status:hover .sw-wa-tip,
+.sw-wa-status:focus-visible .sw-wa-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
