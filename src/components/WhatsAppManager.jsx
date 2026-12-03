@@ -554,15 +554,17 @@ function WhatsAppManager({
             {status === "waiting_qr" && qrCode && (
               <div className="whatsapp-qr-section">
                 <h3>Escanea el código QR</h3>
-                <p>
-                  Vincula el WhatsApp del mismo número de teléfono que usas en tu
-                  cuenta de Switchear.
+                <p className="wa-qr-lead">
+                  Vincula el WhatsApp del mismo número que usas en tu cuenta de Switchear.
                 </p>
-                <p>1. Abre WhatsApp en tu teléfono.</p>
-                <p>2. Toca Menú o Configuración → Dispositivos vinculados.</p>
-                <p>3. Apunta tu teléfono a esta pantalla.</p>
-                <div className="qr-container">
-                  <img src={qrCode} alt="WhatsApp QR Code" />
+                <div className="wa-qr-frame">
+                  <span className="wa-corner wa-tl" />
+                  <span className="wa-corner wa-tr" />
+                  <span className="wa-corner wa-bl" />
+                  <span className="wa-corner wa-br" />
+                  <div className="qr-container">
+                    <img src={qrCode} alt="WhatsApp QR Code" />
+                  </div>
                 </div>
                 <div className="whatsapp-countdown" aria-live="polite">
                   {countdown > 0 ? (
@@ -572,7 +574,16 @@ function WhatsAppManager({
                   ) : (
                     "Renovando QR..."
                   )}
+                  <span
+                    className="wa-countdown-bar"
+                    style={{ width: `${Math.min(100, (countdown / QR_TTL) * 100)}%` }}
+                  />
                 </div>
+                <ol className="wa-steps">
+                  <li><span>1</span>Abre WhatsApp en tu teléfono</li>
+                  <li><span>2</span>Toca Menú o Configuración → Dispositivos vinculados</li>
+                  <li><span>3</span>Apunta tu teléfono a esta pantalla</li>
+                </ol>
                 <div className="whatsapp-actions">
                   <button className="sw-btn sw-btn-secondary" onClick={regenerateQr} disabled={busy}>
                     {connectLoading ? "Generando..." : "Regenerar QR"}
