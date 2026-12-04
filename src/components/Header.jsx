@@ -308,6 +308,27 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [whatsAppManagerOpen, setWhatsAppManagerOpen] = useState(false);
+  // null = desconocido, true/false = estado real de WhatsApp de esta sesión
+  const [waConnected, setWaConnected] = useState(null);
+
+  useEffect(() => {
+    if (whatsAppManagerOpen) return undefined;
+    let cancelled = false;
+    const loadWaStatus = async () => {
+      try {
+        const { data } = await instance.get("/me/whatsapp/status");
+        if (!cancelled) setWaConnected(Boolean(data?.connected) || data?.status === "connected");
+      } catch {
+        /* se deja el último estado conocido */
+      }
+    };
+    loadWaStatus();
+    const timer = setInterval(loadWaStatus, 60000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [whatsAppManagerOpen]);
   const [accountSessionsOpen, setAccountSessionsOpen] = useState(false);
   const [newPhone, setNewPhone] = useState("");
   const [newCountry, setNewCountry] = useState(countries[0]);
@@ -4862,6 +4883,7 @@ function Header({ phone, onLogout, onSwitchSession, onAddSession }) {
                       </div>
                     )}
                     <MessageBubble
+                      whatsappConnected={waConnected}
                       msg={msg}
                       idx={idx}
                       activeContact={activeContact}

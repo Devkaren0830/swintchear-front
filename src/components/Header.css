@@ -1920,7 +1920,7 @@
 .sw-connecting-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(7, 12, 24, 0.85);
+  background: color-mix(in srgb, var(--app-backdrop, #080f1c) 82%, transparent);
   backdrop-filter: blur(4px);
   display: flex;
   flex-direction: column;
@@ -1940,7 +1940,7 @@
 }
 .sw-connecting-text {
   font-size: 14px;
-  color: rgba(241, 245, 249, 0.6);
+  color: var(--text-secondary, rgba(241, 245, 249, 0.6));
   letter-spacing: 0.05em;
 }
 @keyframes spin {
@@ -5724,6 +5724,28 @@
 
 .sw-wa-status.failed {
   --wa-color: #ef4444;
+}
+
+.sw-wa-status.disconnected {
+  --wa-color: #64748b;
+  opacity: 0.8;
+}
+
+.sw-wa-status.idle {
+  --wa-color: #64748b;
+  opacity: 0.7;
+}
+
+.sw-wa-status.sw-sw-sent {
+  --wa-color: #fff;
+  background: #10b981;
+  border-radius: 5px;
+  padding: 2px;
+}
+
+.sw-wa-status.sw-sw-sent svg {
+  width: 13px;
+  height: 13px;
 }
 
 .sw-wa-status .sw-wa-badge-bg {

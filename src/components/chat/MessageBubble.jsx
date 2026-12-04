@@ -1,4 +1,4 @@
-import WhatsAppStatusIcon from "./WhatsAppStatusIcon.jsx";
+import WhatsAppStatusIcon, { SwitchearSentIcon } from "./WhatsAppStatusIcon.jsx";
 import { formatMessageTime } from "../../utils/messageTimeline.js";
 
 function MessageBubble({
@@ -19,6 +19,7 @@ function MessageBubble({
   transcriptions,
   setLightboxImg,
   formatFileSize,
+  whatsappConnected = null,
 }) {
   const isMe = msg.from === "me";
   const senderName = isMe ? "Tú" : (activeContact?.name || "Contacto");
@@ -229,10 +230,12 @@ function MessageBubble({
               {msg.isRead ? "✓✓" : "✓"}
             </span>
           )}
+          {isMe && <SwitchearSentIcon />}
           {isMe && (
             <WhatsAppStatusIcon
               status={msg.whatsappDeliveryStatus}
               error={msg.whatsappDeliveryError}
+              connected={whatsappConnected}
             />
           )}
           {isMe && (

@@ -17,6 +17,16 @@ const STATUS = {
     title: "Falló",
     text: "No se pudo enviar a WhatsApp.",
   },
+  not_connected: {
+    title: "No enviado a WhatsApp",
+    text: "Tu WhatsApp no estaba conectado, por eso este mensaje no se envió. Por favor conecta tu WhatsApp.",
+  },
+};
+
+// Sin envío a WhatsApp (sesión sin WhatsApp conectado).
+const NOT_CONNECTED = {
+  title: "No enviado a WhatsApp",
+  text: "Tu WhatsApp no estaba conectado, por eso este mensaje no se envió. Por favor conecta tu WhatsApp.",
 };
 
 const BADGES = {
@@ -24,17 +34,60 @@ const BADGES = {
   sending: <path d="M12 6.5v3M12 14.5v3M6.5 12h3M14.5 12h3" />,
   sent: <path d="m8.5 12.5 2.5 2.5 4.5-5" />,
   failed: <path d="M12 7.5v5.5M12 16.2v.1" />,
+  not_connected: <path d="M8 8l8 8M16 8l-8 8" />,
 };
 
-export default function WhatsAppStatusIcon({ status, error }) {
-  const info = STATUS[status];
-  if (!info) return null;
+export function SwitchearSentIcon() {
+  return (
+    <span
+      className="sw-wa-status sw-sw-sent"
+      tabIndex={0}
+      role="img"
+      aria-label="Switchear: Enviado por Switchear."
+      onClick={(e) => e.stopPropagation()}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="15"
+        height="15"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+      </svg>
+      <span className="sw-wa-tip" role="tooltip">
+        <strong>Enviado</strong>
+        <span>Enviado por Switchear.</span>
+      </span>
+    </span>
+  );
+}
 
-  const detail = status === "failed" && error ? error : info.text;
+// Sin envío a WhatsApp por otra razón (destinatario con el chat abierto, etc.).
+const NOT_NEEDED = {
+  title: "Solo Switchear",
+  text: "Este mensaje no necesitó enviarse a WhatsApp.",
+};
+
+export default function WhatsAppStatusIcon({ status, error, connected = null }) {
+  // Si la sesión no tiene WhatsApp conectado, avisa salvo que ya se haya enviado.
+  const notConnected =
+    status === "not_connected"
+    || (connected === false && ["pending", "sending", "not_required"].includes(status));
+  const known = !notConnected && STATUS[status];
+  const info = known || (notConnected ? NOT_CONNECTED : NOT_NEEDED);
+  const cls = known ? status : notConnected ? "disconnected" : "idle";
+  const badge = known ? BADGES[status] : notConnected ? <path d="M8 8l8 8M16 8l-8 8" /> : <path d="M8.5 12h7" />;
+
+  const detail = known && status === "failed" && error ? error : info.text;
 
   return (
     <span
-      className={`sw-wa-status ${status}`}
+      className={`sw-wa-status ${cls}`}
       tabIndex={0}
       role="img"
       aria-label={`WhatsApp: ${info.title}. ${detail}`}
@@ -55,7 +108,7 @@ export default function WhatsAppStatusIcon({ status, error }) {
           strokeLinejoin="round"
           className="sw-wa-badge-glyph"
         >
-          {BADGES[status]}
+          {badge}
         </g>
       </svg>
       <span className="sw-wa-tip" role="tooltip">
