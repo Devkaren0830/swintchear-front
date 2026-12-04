@@ -1,0 +1,22 @@
+{
+  "0": "dependencies",
+  "1": "Header.jsx",
+  "2": "GroupedMessagingService.java",
+  "3": "Inicio.jsx",
+  "4": "react",
+  "5": "AppLock.jsx",
+  "6": "main.jsx",
+  "7": "ExampleInstrumentedTest.java",
+  "8": "scripts",
+  "9": "gradlew",
+  "10": "gen-nebula.mjs",
+  "11": "app/build.gradle",
+  "12": "capacitor.build.gradle",
+  "13": "android/build.gradle",
+  "14": "capacitor.settings.gradle",
+  "15": "settings.gradle",
+  "16": "variables.gradle",
+  "17": "devDependencies",
+  "18": "package.json",
+  "19": "vite"
+}
