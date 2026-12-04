@@ -18,5 +18,8 @@
   "16": "variables.gradle",
   "17": "devDependencies",
   "18": "package.json",
-  "19": "vite"
+  "19": "vite",
+  "20": "WhatsAppManager.jsx",
+  "21": "@capacitor/app",
+  "22": "vercel.json"
 }

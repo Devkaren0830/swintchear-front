@@ -574,6 +574,12 @@
     "ast_hash": "9960a24288958394ac50e57ff638b036",
     "semantic_hash": ""
   },
+  "vercel.json": {
+    "mtime": 1796417638.3284256,
+    "seen": 1796417643.142206,
+    "ast_hash": "3ce034f37a6661efc8073a99b87d2c87",
+    "semantic_hash": ""
+  },
   "package-lock.json": {
     "mtime": 1791662061.872556,
     "seen": 1796339426.2992733,
