@@ -296,7 +296,7 @@ function AuthFlow() {
           Impulsado por Switchear Inc. &copy; 2026
         </span>
         {!isNativeApp && (
-          <a className="apk-download-link" href="/switchear-debug.apk" download>
+          <a className="apk-download-link" href="https://github.com/Devkaren0830/swintchear-front/releases/latest/download/switchear-debug.apk" download>
             Descargar aplicación Android
           </a>
         )}
