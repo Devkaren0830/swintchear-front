@@ -1,22 +1,11 @@
-# React + Vite
+# Switchear · App de clientes
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Frontend de **Switchear**: app de mensajería sobre WhatsApp hecha con React y Vite, que también se empaqueta como app Android con Capacitor. Incluye bloqueo con contraseña, temas visuales, gestión de sesiones y notificaciones push.
 
-Currently, two official plugins are available:
+- En vivo: https://swintchear-front.vercel.app/
+- API: [swintchear-back](https://github.com/Devkaren0830/swintchear-back) · Panel admin: [swintchear-Admin](https://github.com/Devkaren0830/swintchear-Admin)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
-# Switchear Frontend
-
-Frontend React/Vite empaquetado como aplicación Android mediante Capacitor.
+> El backend está en el plan gratuito de Render y se duerme tras 15 minutos sin uso; la primera carga puede tardar.
 
 ## Desarrollo web
 
@@ -27,10 +16,12 @@ npm run dev
 
 Vite selecciona automáticamente las URLs según el modo:
 
-- `npm run dev` usa [.env.development](./.env.development) y apunta a
-  `http://localhost:4000`.
-- `npm run build:prod` usa [.env.production](./.env.production) y apunta al backend
-  público de Render.
+- `npm run dev` usa `.env.development` y apunta a `http://localhost:4000`.
+- `npm run build:prod` usa `.env.production` y apunta al backend público de Render.
+
+Estos archivos no se versionan. Crea los tuyos a partir de
+[.env.production.example](./.env.production.example): solo necesitas `VITE_API_URL` y
+`VITE_SOCKET_URL`. En Vercel, defínelas en *Settings → Environment Variables*.
 
 Si cambias de entorno, no necesitas modificar el código; solo ejecuta el
 comando correspondiente. Estas variables no deben contener credenciales.
