@@ -7,6 +7,8 @@ Frontend de **Switchear**: app de mensajería sobre WhatsApp hecha con React y V
 
 > El backend está en el plan gratuito de Render y se duerme tras 15 minutos sin uso; la primera carga puede tardar.
 
+![Pantalla de acceso de Switchear](docs/screenshots/01-acceso.jpg)
+
 ## Desarrollo web
 
 ```bash
